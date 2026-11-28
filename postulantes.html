@@ -73,8 +73,9 @@
       <!-- Tabla de postulaciones y acciones disponibles para cada persona. -->
       <div class="data-table-wrap">
         <h2 id="tituloLista">Lista de postulantes</h2>
-        <table id="tablaPostulantes">
-          <thead>
+        <div class="tabla-scroll">
+          <table id="tablaPostulantes">
+            <thead>
             <tr>
               <th scope="col">Nombre</th>
               <th scope="col">Cédula</th>
@@ -84,12 +85,13 @@
               <th scope="col">Estado</th>
               <th scope="col">Acciones</th>
             </tr>
-          </thead>
-          <tbody id="postulantesBody">
+            </thead>
+            <tbody id="postulantesBody">
             <tr><td colspan="7">Cargando postulaciones...</td></tr>
-          </tbody>
-        </table>
-      </div>
+            </tbody>
+          </table>
+        </div>   <!-- cierra tabla-scroll -->
+      </div>     <!-- cierra data-table-wrap -->
     </main>
   </div>
 

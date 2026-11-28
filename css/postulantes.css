@@ -2000,3 +2000,22 @@ tbody td {
 .sidovi-inline-1 {
   margin-top: 1rem;
 }
+
+/* Tabla de postulantes: se desplaza horizontalmente en vez de cortarse. */
+.tabla-scroll {
+  width: 100%;
+  overflow-x: auto;
+}
+.tabla-scroll table {
+  min-width: 900px;
+}
+.acciones-proceso {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 190px;
+}
+.acciones-proceso .estado-controlado {
+  flex-basis: 100%;
+}
