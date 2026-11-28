@@ -21,6 +21,7 @@
         ['postulantes.html', 'Postulantes'],
         ['hojasdevida.html', 'Hojas de Vida'],
         ['agenda.html', 'Agenda'],
+        ['examenes.html', 'Exámenes y firmas'],
         ['reporte.html', 'Reportes']
       ]
     },

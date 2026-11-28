@@ -441,18 +441,16 @@ document
             );
 
 
-            aviso(
-                resultado === 'APROBADO'
-                    ? 'Entrevista guardada. El candidato pasó a exámenes pendientes. Redirigiendo...'
-                    : 'Entrevista guardada correctamente. Redirigiendo al dashboard...',
-                'success'
-            );
+              aviso(
+                  resultado === 'APROBADO'
+                      ? 'Entrevista aprobada. Recursos Humanos agendará los exámenes del candidato. Redirigiendo...'
+                      : 'Entrevista guardada correctamente. Redirigiendo al dashboard...',
+                  'success'
+              );
 
-            window.setTimeout(() => {
-              window.location.href = resultado === 'APROBADO'
-                  ? 'examenes.html'
-                  : 'gerente.html';
-            }, 900);
+              window.setTimeout(() => {
+                  window.location.href = 'gerente.html';
+              }, 900);
 
           } catch (error) {
 
