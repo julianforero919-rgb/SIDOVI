@@ -17,3 +17,10 @@ node_modules/
 *.tmp
 *.temp
 *.dump
+
+*.backup*
+*.respaldo
+*.antes-*
+*.pre-correccion-*
+revisar-*.js
+*.patch
