@@ -354,6 +354,7 @@ function prepararReprogramacion(id) {
     );
 }
 
+
 /* =========================================================
    CAMBIO DE CANDIDATO
 ========================================================= */
@@ -367,24 +368,30 @@ document
         const cargo =
             document.getElementById('ag-cargo');
 
-        if (o?.dataset.cargo) {
+        const cargoCandidato =
+            (o?.dataset.cargo || '').trim();
 
-            const m = [...cargo.options].find(
-                x =>
-                    x.textContent
-                        .trim()
-                        .toLowerCase() ===
-                    o.dataset.cargo
-                        .trim()
-                        .toLowerCase()
+        if (!cargoCandidato) return;
+
+        let opcion = [...cargo.options].find(
+            x =>
+                x.value.trim().toLowerCase() ===
+                cargoCandidato.toLowerCase()
+        );
+
+        // Si es un cargo histórico, agregarlo sin eliminar
+        // ni modificar las opciones existentes.
+        if (!opcion) {
+            opcion = new Option(
+                cargoCandidato,
+                cargoCandidato
             );
 
-            if (m) {
-                cargo.value = m.value;
-            }
+            cargo.add(opcion);
         }
-    });
 
+        cargo.value = opcion.value;
+    });
 
 /* =========================================================
    AGENDAR / REPROGRAMAR ENTREVISTA

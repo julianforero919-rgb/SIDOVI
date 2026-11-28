@@ -5,11 +5,11 @@
     "start": "node server.js",
     "dev": "node server.js",
     "check": "node --check server.js",
-    "test": "vitest run",
+    "test": "vitest run --exclude tests/jest/**",
     "test:jest": "jest --runInBand --config jest.config.js",
     "cypress:open": "cypress open",
     "cypress:run": "cypress run"
-},
+  },
   "dependencies": {
     "bcryptjs": "^3.0.3",
     "cors": "^2.8.5",

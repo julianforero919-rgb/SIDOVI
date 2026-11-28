@@ -2173,7 +2173,7 @@ app.get('/api/reportes/estadisticas/pdf', requireRoles('RRHH', 'Gerente'), async
 });
 
 // ==================== Flujo ampliado de selección SIDOVI ====================
-const EXAM_TYPES = ['Examen médico ocupacional', 'Examen visual', 'Examen auditivo', 'Examen de laboratorio', 'Otros exámenes requeridos'];
+const EXAM_TYPES = ['Audiometría', 'Optometría', 'Espirometría', 'Examen de sangre', 'Examen general'];
 const INTERVIEW_CRITERIA = ['Presentación personal','Comunicación','Actitud','Experiencia verificada','Conocimiento relacionado con el cargo','Aptitud para el cargo','Trabajo en equipo','Responsabilidad','Puntualidad','Capacidad de resolución de problemas','Manejo de presión','Adaptabilidad','Motivación','Perfil profesional'];
 const pdfEscape = (value) =>
     String(value ?? '')

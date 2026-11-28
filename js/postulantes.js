@@ -1,6 +1,7 @@
 const title = document.getElementById('tituloLista');
 const search = document.getElementById('buscar');
 const statusFilter = document.getElementById('filtroEstado');
+const cargoFilter = document.getElementById('filtroCargo');
 const modal = document.getElementById('candidateModal');
 const form = document.getElementById('candidateForm');
 const body = document.getElementById('postulantesBody');
@@ -11,9 +12,36 @@ const estados = [
 ];
 let postulaciones = [];
 
+function actualizarFiltroCargos() {
+  if (!cargoFilter) return;
+
+  const seleccionado = cargoFilter.value;
+
+  const cargos = [
+    ...new Set(
+        postulaciones
+            .map(p => String(p.cargo || '').trim())
+            .filter(Boolean)
+    )
+  ].sort((a, b) => a.localeCompare(b, 'es'));
+
+  cargoFilter.replaceChildren(
+      new Option('Todos los cargos', '')
+  );
+
+  cargos.forEach(cargo => {
+    cargoFilter.add(new Option(cargo, cargo));
+  });
+
+  if (cargos.includes(seleccionado)) {
+    cargoFilter.value = seleccionado;
+  }
+}
+
 document.getElementById('menuToggle')?.addEventListener('click', () => document.querySelector('.nav-list')?.classList.toggle('open'));
 search.addEventListener('input', render);
 statusFilter.addEventListener('change', render);
+cargoFilter?.addEventListener('change', render);
 document.getElementById('modalClose').addEventListener('click', closeModal);
 document.getElementById('modalCancel').addEventListener('click', closeModal);
 
@@ -40,11 +68,29 @@ function accionesProceso(p) {
 function render() {
   const query = search.value.trim().toLowerCase();
   const state = statusFilter.value.toLowerCase();
-  const rows = postulaciones.filter((p) => `${p.nombre_completo} ${p.numero_documento} ${p.cargo} ${p.estado}`.toLowerCase().includes(query) && (!state || p.estado.toLowerCase().includes(state)));
+  const cargoElegido = (cargoFilter?.value || '').toLowerCase();
+  const rows = postulaciones.filter((p) => `${p.nombre_completo} ${p.numero_documento} ${p.cargo} ${p.estado}`.toLowerCase().includes(query) && (!state || p.estado.toLowerCase().includes(state)) && (!cargoElegido || String(p.cargo || '').toLowerCase() === cargoElegido));
   title.textContent = `Lista de postulantes (${rows.length})`;
   body.innerHTML = rows.length ? rows.map((p) => `<tr class="postulante-row"><td>${escapeHtml(p.nombre_completo)}</td><td>${escapeHtml(p.numero_documento)}</td><td>${escapeHtml(p.sexo || 'No especificado')}</td><td>${escapeHtml(p.cargo)}</td><td>${new Date(p.fecha_postulacion).toLocaleDateString('es-CO')}</td><td><span class="badge ${badgeClass(p.estado)}">${escapeHtml(nombreEstado(p.estado))}</span></td><td><div class="acciones-proceso">${accionesProceso(p)}</div></td></tr>`).join('') : '<tr><td colspan="7">No hay postulaciones para mostrar.</td></tr>';
 }
-async function loadPostulaciones() { try { const response = await fetch('/api/postulaciones'); if (!response.ok) throw new Error(); postulaciones = await response.json(); render(); } catch { body.innerHTML = '<tr><td colspan="7">No fue posible cargar los datos de PostgreSQL.</td></tr>'; } }
+async function loadPostulaciones() {
+  try {
+    const response = await fetch('/api/postulaciones');
+
+    if (!response.ok) {
+      throw new Error();
+    }
+
+    postulaciones = await response.json();
+
+    actualizarFiltroCargos();
+    render();
+
+  } catch {
+    body.innerHTML =
+        '<tr><td colspan="7">No fue posible cargar los datos de PostgreSQL.</td></tr>';
+  }
+}
 async function request(url, options) { const response = await fetch(url, options); const data = response.status === 204 ? {} : await response.json(); if (!response.ok) throw new Error(data.error || 'No fue posible guardar el cambio.'); return data; }
 function closeModal() { modal.hidden = true; }
 function openModal(candidate) { document.getElementById('editPostulacionId').value = candidate.id_postulacion; document.getElementById('editNombre').value = candidate.nombre_completo; document.getElementById('editDocumento').value = candidate.numero_documento; document.getElementById('editCorreo').value = candidate.correo; document.getElementById('editTelefono').value = candidate.telefono; document.getElementById('editDireccion').value = candidate.direccion || ''; document.getElementById('editCargo').value = candidate.cargo; modal.hidden = false; document.getElementById('editNombre').focus(); }
