@@ -815,9 +815,9 @@ app.patch('/api/postulaciones/:id', requireRoles('RRHH'), async (req, res) => {
       return res.status(409).json({ error: 'Esta postulación ya avanzó a otra etapa y no puede modificarse desde la revisión inicial.' });
     }
     const updated = await client.query(
-      `UPDATE postulacion SET estado=$1,
-       motivo_rechazo=CASE WHEN $1='RECHAZADO_RRHH' THEN $2 ELSE motivo_rechazo END,
-       fecha_rechazo=CASE WHEN $1='RECHAZADO_RRHH' THEN CURRENT_DATE ELSE fecha_rechazo END
+        `UPDATE postulacion SET estado=$1::text,
+       motivo_rechazo=CASE WHEN $1::text='RECHAZADO_RRHH' THEN $2 ELSE motivo_rechazo END,
+       fecha_rechazo=CASE WHEN $1::text='RECHAZADO_RRHH' THEN CURRENT_DATE ELSE fecha_rechazo END
        WHERE id_postulacion=$3 RETURNING *`,
       [estado, motivo, id]
     );
@@ -5609,9 +5609,9 @@ app.post('/api/examenes/:id/verificar', requireRoles('RRHH'), async (req, res) =
         String(observaciones).trim(), req.session.id_usuario, examState, req.params.id]
     );
     await client.query(
-      `UPDATE postulacion
-       SET estado=$1, motivo_rechazo=$2,
-           fecha_rechazo=CASE WHEN $1='RECHAZADO' THEN CURRENT_DATE ELSE fecha_rechazo END
+        `UPDATE postulacion
+       SET estado=$1::text, motivo_rechazo=$2,
+           fecha_rechazo=CASE WHEN $1::text='RECHAZADO' THEN CURRENT_DATE ELSE fecha_rechazo END
        WHERE id_postulacion=$3`,
       [postState, resultado === 'RECHAZADO' ? String(motivoRechazo).trim() : '', exam.id_postulacion]
     );
