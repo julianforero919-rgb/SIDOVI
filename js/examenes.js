@@ -898,6 +898,60 @@ ${esc(examen.nombre_completo || 'Sin nombre')}
 
     }
 
+    /* =========================================================
+   NOMBRE DEL DOCUMENTO PREDETERMINADO
+   ========================================================= */
+
+    let ultimoNombreSugerido = '';
+
+    function nombreSugeridoParaExamen(examen) {
+
+        let lista = examen && examen.tipos;
+
+        if (typeof lista === 'string') {
+            lista = lista.replace(/[{}"]/g, '').split(',');
+        }
+
+        lista = (Array.isArray(lista) ? lista : [])
+            .map(tipo => String(tipo).trim())
+            .filter(Boolean);
+
+        if (lista.length === 1) {
+            return `Resultado ${lista[0].toLowerCase()}`;
+        }
+
+        return 'Resultados exámenes generales';
+
+    }
+
+    function aplicarNombreSugerido(examen) {
+
+        const sugerido = nombreSugeridoParaExamen(examen);
+
+        if (
+            !nombreDocumento.value.trim() ||
+            nombreDocumento.value === ultimoNombreSugerido
+        ) {
+            nombreDocumento.value = sugerido;
+        }
+
+        ultimoNombreSugerido = sugerido;
+
+    }
+
+    examenCarga.addEventListener('change', () => {
+
+        const examen = examenes.find(
+            item =>
+                String(item.id_examen) ===
+                String(examenCarga.value)
+        );
+
+        if (examen) {
+            aplicarNombreSugerido(examen);
+        }
+
+    });
 
     /* =========================================================
        ABRIR SUBIR RESULTADO
@@ -944,6 +998,11 @@ ${esc(examenSeleccionado.nombre_completo)}
 
         examenCarga.value =
             examenSeleccionado.id_examen;
+
+
+        ultimoNombreSugerido = '';
+
+        aplicarNombreSugerido(examenSeleccionado);
 
 
         abrirModal(resultadoModal);
