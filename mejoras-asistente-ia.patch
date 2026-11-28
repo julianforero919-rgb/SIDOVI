@@ -1,0 +1,1981 @@
+From 88f0ec17d46156ad6315f05d9f9a851f725c45d9 Mon Sep 17 00:00:00 2001
+From: "Asistente (Claude)" <asistente@sidovi.local>
+Date: Sat, 28 Nov 2026 00:38:06 +0000
+Subject: [PATCH] Mejora del asistente SIDOVI AI (RRHH y Gerencia)
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Backend
+- Nuevo motor server/sidovi-ai.js: detecta tema, fecha, sede y estado con
+  puntaje (antes ganaba el primer `if` que coincidía) y responde con consultas
+  SELECT parametrizadas.
+- Entiende hoy/mañana/semana/mes, sedes, listas de nombres, "mis entrevistas"
+  (Gerente) y búsqueda de un candidato por nombre.
+- Responde cómo funciona el proceso, significado de estados, reportes, cargos.
+- Endpoint con límite de 30 preguntas/min por usuario (express-rate-limit).
+- Respuesta ahora incluye enlaces por rol y sugerencias de seguimiento.
+- Gancho `fallback` listo para conectar un modelo de IA.
+
+Frontend
+- Se elimina el listener duplicado con showDemoNotice() inexistente.
+- Voz: la lectura automática se puede silenciar (se recuerda), mejor voz en
+  español y texto limpio para leer; dictado se envía solo.
+- El chat se conserva al cambiar de página; hora real en cada mensaje.
+- Enlaces a páginas, chips que se envían con un clic, indicador "escribiendo",
+  copiar respuesta, borrar conversación, foco visible, movimiento reducido.
+
+Pruebas
+- tests/jest/sidovi-ai.test.js (16 pruebas).
+---
+ css/sidovi-ai.css            | 177 +++++++++-
+ js/sidovi-ai.js              | 573 +++++++++++++++++++++----------
+ server.js                    | 160 ++-------
+ server/sidovi-ai.js          | 648 +++++++++++++++++++++++++++++++++++
+ tests/jest/sidovi-ai.test.js | 144 ++++++++
+ 5 files changed, 1370 insertions(+), 332 deletions(-)
+ create mode 100644 server/sidovi-ai.js
+ create mode 100644 tests/jest/sidovi-ai.test.js
+
+diff --git a/css/sidovi-ai.css b/css/sidovi-ai.css
+index ca62490..fe58cea 100644
+--- a/css/sidovi-ai.css
++++ b/css/sidovi-ai.css
+@@ -1,4 +1,4 @@
+-﻿/* ==========================================
++/* ==========================================
+    SIDOVI AI - ASISTENTE FLOTANTE
+    ========================================== */
+ 
+@@ -42,10 +42,15 @@
+ }
+ 
+ .sidovi-ai-launcher-icon {
+-  font-size: 25px;
++  display: flex;
+   line-height: 1;
+ }
+ 
++.sidovi-ai-launcher-icon svg {
++  width: 24px;
++  height: 24px;
++}
++
+ .sidovi-ai-launcher-label {
+   font-size: 9px;
+   font-weight: 700;
+@@ -103,6 +108,7 @@
+ }
+ 
+ .sidovi-ai-avatar {
++  color: #fff;
+   width: 42px;
+   height: 42px;
+   flex-shrink: 0;
+@@ -173,6 +179,7 @@
+   font-size: 13px;
+   line-height: 1.5;
+   overflow-wrap: anywhere;
++  white-space: pre-wrap; /* respeta los saltos de línea de las listas */
+ }
+ 
+ .sidovi-ai-message.assistant .sidovi-ai-bubble {
+@@ -189,9 +196,10 @@
+ }
+ 
+ .sidovi-ai-time {
+-  color: #8790a2;
+-  font-size: 10px;
++  color: #5f6a7d;
++  font-size: 10.5px;
+   padding: 0 4px;
++  margin-left: auto;
+ }
+ 
+ .sidovi-ai-message.user .sidovi-ai-time {
+@@ -199,13 +207,17 @@
+ }
+ 
+ .sidovi-ai-speak {
+-  align-self: flex-start;
++  display: inline-flex;
++  align-items: center;
++  gap: 4px;
+   border: 0;
+   background: transparent;
+   color: #59647a;
++  font-family: inherit;
+   font-size: 11px;
+   cursor: pointer;
+-  padding: 2px 4px;
++  padding: 3px 6px;
++  border-radius: 6px;
+ }
+ 
+ .sidovi-ai-speak:hover {
+@@ -218,13 +230,6 @@
+   border-top: 1px solid #edf0f4;
+ }
+ 
+-.sidovi-ai-suggestions p {
+-  margin: 0 0 8px;
+-  color: #788195;
+-  font-size: 11px;
+-  font-weight: 600;
+-}
+-
+ .sidovi-ai-suggestion-list {
+   display: flex;
+   flex-wrap: wrap;
+@@ -353,3 +358,149 @@
+     border-radius: 15px;
+   }
+ }
++
++/* ==========================================
++   Mejoras: herramientas, enlaces, escribiendo
++   ========================================== */
++
++.sidovi-ai-tools {
++  display: flex;
++  align-items: center;
++  gap: 6px;
++  flex-shrink: 0;
++}
++
++.sidovi-ai-iconbtn {
++  width: 34px;
++  height: 34px;
++  border: 0;
++  border-radius: 8px;
++  background: rgba(255, 255, 255, .12);
++  color: #fff;
++  display: flex;
++  align-items: center;
++  justify-content: center;
++  cursor: pointer;
++  transition: background .2s;
++}
++
++.sidovi-ai-iconbtn:hover {
++  background: rgba(255, 255, 255, .22);
++}
++
++.sidovi-ai-iconbtn.is-off {
++  color: #ffb3bf; /* voz silenciada */
++}
++
++.sidovi-ai-meta {
++  display: flex;
++  align-items: center;
++  flex-wrap: wrap;
++  gap: 2px;
++}
++
++.sidovi-ai-message.user .sidovi-ai-meta {
++  justify-content: flex-end;
++}
++
++.sidovi-ai-speak:hover {
++  background: #eceff5;
++  color: var(--sidovi-ai-wine);
++}
++
++.sidovi-ai-links {
++  display: flex;
++  flex-wrap: wrap;
++  gap: 6px;
++}
++
++.sidovi-ai-link {
++  display: inline-flex;
++  align-items: center;
++  border: 1px solid var(--sidovi-ai-wine);
++  border-radius: 16px;
++  padding: 5px 11px;
++  color: var(--sidovi-ai-wine);
++  background: #fff;
++  font-size: 11.5px;
++  font-weight: 600;
++  text-decoration: none;
++  transition: background .2s, color .2s;
++}
++
++.sidovi-ai-link::after {
++  content: "→";
++  margin-left: 5px;
++}
++
++.sidovi-ai-link:hover {
++  background: var(--sidovi-ai-wine);
++  color: #fff;
++}
++
++/* Las sugerencias ocupan una sola fila con desplazamiento, no tapan el chat */
++.sidovi-ai-suggestions {
++  max-height: 96px;
++  overflow-y: auto;
++}
++
++.sidovi-ai-suggestions[hidden] {
++  display: none;
++}
++
++/* Indicador "escribiendo" */
++.sidovi-ai-typing .sidovi-ai-bubble {
++  display: flex;
++  align-items: center;
++  gap: 5px;
++  padding: 14px 16px;
++}
++
++.sidovi-ai-typing .sidovi-ai-bubble span {
++  width: 7px;
++  height: 7px;
++  border-radius: 50%;
++  background: #8c96aa;
++  animation: sidoviAiDot 1.2s infinite ease-in-out;
++}
++
++.sidovi-ai-typing .sidovi-ai-bubble span:nth-child(2) { animation-delay: .15s; }
++.sidovi-ai-typing .sidovi-ai-bubble span:nth-child(3) { animation-delay: .3s; }
++
++@keyframes sidoviAiDot {
++  0%, 60%, 100% { transform: translateY(0); opacity: .45; }
++  30% { transform: translateY(-4px); opacity: 1; }
++}
++
++/* El micrófono late mientras escucha */
++.sidovi-ai-mic.recording {
++  animation: sidoviAiPulse 1.2s infinite;
++}
++
++@keyframes sidoviAiPulse {
++  0% { box-shadow: 0 0 0 0 rgba(200, 25, 43, .35); }
++  70% { box-shadow: 0 0 0 9px rgba(200, 25, 43, 0); }
++  100% { box-shadow: 0 0 0 0 rgba(200, 25, 43, 0); }
++}
++
++/* Accesibilidad: foco visible con teclado */
++#sidovi-ai-root button:focus-visible,
++#sidovi-ai-root a:focus-visible,
++#sidovi-ai-root input:focus-visible {
++  outline: 2px solid #1d4ed8;
++  outline-offset: 2px;
++}
++
++@media (prefers-reduced-motion: reduce) {
++  .sidovi-ai-panel,
++  .sidovi-ai-typing .sidovi-ai-bubble span,
++  .sidovi-ai-mic.recording {
++    animation: none;
++  }
++
++  .sidovi-ai-launcher,
++  .sidovi-ai-suggestion,
++  .sidovi-ai-link {
++    transition: none;
++  }
++}
+diff --git a/js/sidovi-ai.js b/js/sidovi-ai.js
+index 725b9f6..4a1fbd1 100644
+--- a/js/sidovi-ai.js
++++ b/js/sidovi-ai.js
+@@ -1,308 +1,513 @@
+-﻿(() => {
++(() => {
+   "use strict";
+ 
+   if (document.getElementById("sidovi-ai-root")) return;
+ 
++  /* ------------------------------ constantes ------------------------------ */
++
++  const API_CONSULTA = "/api/sidovi-ai/consulta";
++  const API_ME = "/api/auth/me";
++  const CLAVE_CHAT = "sidovi-ai-chat";      // sessionStorage: historial mientras dure la sesión
++  const CLAVE_VOZ = "sidovi-ai-voz";        // localStorage: preferencia de lectura en voz alta
++  const MAX_MENSAJES_GUARDADOS = 40;
++
++  const SUGERENCIAS_INICIALES = {
++    Gerente: ["¿Qué entrevistas tengo hoy?", "¿Qué tengo pendiente?", "¿Qué contratos están pendientes?", "¿Cómo funciona el proceso?"],
++    RRHH: ["¿Qué tengo pendiente?", "¿Cuántas postulaciones están en revisión?", "¿Qué exámenes hay por verificar?", "¿Cómo funciona el proceso?"],
++    _: ["¿Qué tengo pendiente?", "¿Hay postulaciones nuevas?", "¿Cómo funciona el proceso?"]
++  };
++
++  const ICONOS = {
++    spark: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 2l1.9 5.6L19.5 9.5l-5.6 1.9L12 17l-1.9-5.6L4.5 9.5l5.6-1.9L12 2zm7 12l.9 2.6 2.6.9-2.6.9L19 21l-.9-2.6-2.6-.9 2.6-.9L19 14z"/></svg>',
++    mic: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-3.1A7 7 0 0 0 19 11h-2z"/></svg>',
++    send: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M3 20.5v-6.8l11-1.7-11-1.7V3.5L22 12 3 20.5z"/></svg>',
++    volOn: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M3 10v4h4l5 4V6L7 10H3zm13.5 2a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></svg>',
++    volOff: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M3 10v4h4l5 4V6L7 10H3zm13.6 2l2.4-2.4-1.4-1.4-2.4 2.4-2.4-2.4-1.4 1.4 2.4 2.4-2.4 2.4 1.4 1.4 2.4-2.4 2.4 2.4 1.4-1.4-2.4-2.4z"/></svg>',
++    trash: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>',
++    speak: '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M3 10v4h4l5 4V6L7 10H3zm13.5 2a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/></svg>',
++    copy: '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M16 1H4a2 2 0 0 0-2 2v14h2V3h12V1zm3 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 16H8V7h11v14z"/></svg>'
++  };
++
++  /* ------------------------------ estado ---------------------------------- */
++
++  const estado = {
++    rol: null,
++    nombre: "",
++    historial: [],        // [{ tipo, texto, enlaces, hora }]
++    sugerencias: [],      // chips de la última respuesta
++    vozActiva: leerVoz(),
++    soloSaludo: true,     // true mientras la conversación solo tiene el saludo
++    enviando: false
++  };
++
++  function leerVoz() {
++    try { return localStorage.getItem(CLAVE_VOZ) !== "off"; } catch (_) { return true; }
++  }
++  function guardarVoz(valor) {
++    try { localStorage.setItem(CLAVE_VOZ, valor ? "on" : "off"); } catch (_) { /* sin almacenamiento */ }
++  }
++  function leerHistorial() {
++    try {
++      const guardado = JSON.parse(sessionStorage.getItem(CLAVE_CHAT) || "null");
++      if (guardado && Array.isArray(guardado.historial)) return guardado;
++    } catch (_) { /* ignorar */ }
++    return null;
++  }
++  function guardarHistorial(abierto) {
++    try {
++      sessionStorage.setItem(CLAVE_CHAT, JSON.stringify({
++        historial: estado.historial.slice(-MAX_MENSAJES_GUARDADOS),
++        sugerencias: estado.sugerencias,
++        abierto: typeof abierto === "boolean" ? abierto : !panel.hidden
++      }));
++    } catch (_) { /* sin almacenamiento */ }
++  }
++
++  /* ------------------------------ estructura ------------------------------ */
++
+   const root = document.createElement("div");
+   root.id = "sidovi-ai-root";
+-
+   root.innerHTML = `
+-    <button class="sidovi-ai-launcher" id="sidoviAiLauncher"
+-      type="button" aria-label="Abrir SIDOVI AI" aria-expanded="false">
+-      <span class="sidovi-ai-launcher-icon">✦</span>
++    <button class="sidovi-ai-launcher" id="sidoviAiLauncher" type="button"
++      aria-label="Abrir SIDOVI AI" aria-expanded="false" aria-controls="sidoviAiPanel">
++      <span class="sidovi-ai-launcher-icon">${ICONOS.spark}</span>
+       <span class="sidovi-ai-launcher-label">SIDOVI AI</span>
+     </button>
+ 
+-    <section class="sidovi-ai-panel" id="sidoviAiPanel"
+-      role="dialog" aria-label="Asistente SIDOVI AI" hidden>
++    <section class="sidovi-ai-panel" id="sidoviAiPanel" role="dialog"
++      aria-label="Asistente SIDOVI AI" hidden>
+ 
+       <header class="sidovi-ai-header">
+         <div class="sidovi-ai-brand">
+-          <div class="sidovi-ai-avatar">✦</div>
++          <div class="sidovi-ai-avatar">${ICONOS.spark}</div>
+           <div>
+             <h3>SIDOVI AI</h3>
+             <p>Asistente de gestión SIDOVI</p>
+           </div>
+         </div>
+-        <button class="sidovi-ai-close" id="sidoviAiClose"
+-          type="button" aria-label="Cerrar asistente">×</button>
++        <div class="sidovi-ai-tools">
++          <button class="sidovi-ai-iconbtn" id="sidoviAiVoz" type="button"></button>
++          <button class="sidovi-ai-iconbtn" id="sidoviAiLimpiar" type="button"
++            aria-label="Borrar conversación" title="Borrar conversación">${ICONOS.trash}</button>
++          <button class="sidovi-ai-close" id="sidoviAiClose" type="button"
++            aria-label="Cerrar asistente">×</button>
++        </div>
+       </header>
+ 
+-      <div class="sidovi-ai-messages" id="sidoviAiMessages"
+-        aria-live="polite">
+-        <div class="sidovi-ai-message assistant">
+-          <div class="sidovi-ai-bubble">
+-            ¡Hola! Soy SIDOVI AI. Estoy aquí para ayudarte a consultar
+-            la información de tu sistema. ¿Qué deseas saber?
+-          </div>
+-          <button class="sidovi-ai-speak" type="button"
+-            data-speak="¡Hola! Soy SIDOVI AI. Estoy aquí para ayudarte a consultar la información de tu sistema.">
+-            🔊 Escuchar
+-          </button>
+-          <span class="sidovi-ai-time">Asistente</span>
+-        </div>
+-      </div>
++      <div class="sidovi-ai-messages" id="sidoviAiMessages" role="log"
++        aria-live="polite" aria-relevant="additions"></div>
+ 
+-      <div class="sidovi-ai-suggestions">
+-        <p>Preguntas frecuentes</p>
+-        <div class="sidovi-ai-suggestion-list">
+-          <button class="sidovi-ai-suggestion" type="button">
+-            ¿Qué tengo pendiente?
+-          </button>
+-          <button class="sidovi-ai-suggestion" type="button">
+-            ¿Hay postulaciones nuevas?
+-          </button>
+-          <button class="sidovi-ai-suggestion" type="button">
+-            ¿Qué procesos están programados?
+-          </button>
+-        </div>
++      <div class="sidovi-ai-suggestions" id="sidoviAiSuggestions">
++        <div class="sidovi-ai-suggestion-list" id="sidoviAiChips"></div>
+       </div>
+ 
+       <form class="sidovi-ai-composer" id="sidoviAiForm">
+         <div class="sidovi-ai-input-row">
+-          <input class="sidovi-ai-input" id="sidoviAiInput"
+-            type="text" placeholder="Escribe tu pregunta..."
+-            autocomplete="off" maxlength="500"
+-            aria-label="Escribe tu pregunta" required>
+-
+-          <button class="sidovi-ai-action sidovi-ai-mic"
+-            id="sidoviAiMic" type="button"
+-            aria-label="Dictar pregunta" title="Dictar pregunta">🎙</button>
+-
+-          <button class="sidovi-ai-action sidovi-ai-send"
+-            id="sidoviAiSend" type="submit"
+-            aria-label="Enviar pregunta" title="Enviar">➤</button>
++          <input class="sidovi-ai-input" id="sidoviAiInput" type="text"
++            placeholder="Escribe tu pregunta..." autocomplete="off"
++            maxlength="500" aria-label="Escribe tu pregunta" required>
++          <button class="sidovi-ai-action sidovi-ai-mic" id="sidoviAiMic" type="button"
++            aria-label="Dictar pregunta" title="Dictar pregunta">${ICONOS.mic}</button>
++          <button class="sidovi-ai-action sidovi-ai-send" id="sidoviAiSend" type="submit"
++            aria-label="Enviar pregunta" title="Enviar">${ICONOS.send}</button>
+         </div>
+         <p class="sidovi-ai-status" id="sidoviAiStatus" aria-live="polite"></p>
+-        <div class="sidovi-ai-footer">
+-          SIDOVI · Colviseg Ltda.
+-        </div>
++        <div class="sidovi-ai-footer">SIDOVI · Colviseg Ltda. · Solo consulta información, no la modifica</div>
+       </form>
+     </section>
+   `;
+-
+   document.body.appendChild(root);
+ 
+   const launcher = document.getElementById("sidoviAiLauncher");
+   const panel = document.getElementById("sidoviAiPanel");
+-  const close = document.getElementById("sidoviAiClose");
++  const closeBtn = document.getElementById("sidoviAiClose");
+   const messages = document.getElementById("sidoviAiMessages");
++  const chips = document.getElementById("sidoviAiChips");
+   const form = document.getElementById("sidoviAiForm");
+   const input = document.getElementById("sidoviAiInput");
++  const sendBtn = document.getElementById("sidoviAiSend");
+   const mic = document.getElementById("sidoviAiMic");
+   const status = document.getElementById("sidoviAiStatus");
++  const vozBtn = document.getElementById("sidoviAiVoz");
++  const limpiarBtn = document.getElementById("sidoviAiLimpiar");
++
++  /* ------------------------------ voz (salida) ---------------------------- */
++
++  let vozElegida = null;
++
++  function elegirVoz() {
++    if (!("speechSynthesis" in window)) return null;
++    const voces = window.speechSynthesis.getVoices().filter((v) => /^es(-|_|$)/i.test(v.lang));
++    if (!voces.length) return null;
++    const preferencia = ["es-CO", "es-MX", "es-US", "es-419", "es-AR", "es-ES"];
++    const puntaje = (v) => {
++      const idioma = preferencia.findIndex((p) => v.lang.replace("_", "-").toLowerCase() === p.toLowerCase());
++      const calidad = /natural|online|google|neural|premium|enhanced/i.test(v.name) ? 10 : 0;
++      return calidad + (idioma === -1 ? 0 : preferencia.length - idioma);
++    };
++    return voces.sort((a, b) => puntaje(b) - puntaje(a))[0];
++  }
+ 
+-  function openPanel() {
+-    panel.hidden = false;
+-    launcher.setAttribute("aria-expanded", "true");
+-    launcher.setAttribute("aria-label", "Cerrar SIDOVI AI");
+-    input.focus();
++  if ("speechSynthesis" in window) {
++    vozElegida = elegirVoz();
++    window.speechSynthesis.addEventListener?.("voiceschanged", () => { vozElegida = elegirVoz(); });
+   }
+ 
+-  function closePanel() {
+-    panel.hidden = true;
+-    launcher.setAttribute("aria-expanded", "false");
+-    launcher.setAttribute("aria-label", "Abrir SIDOVI AI");
+-    stopRecognition();
++  /** Quita símbolos que suenan mal al leerse en voz alta. */
++  function textoParaVoz(texto) {
++    return String(texto)
++      .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, "")
++      .replace(/[«»]/g, "")
++      .replace(/\n+\s*[•·]\s*/g, ". ")
++      .replace(/[•·]/g, "")
++      .replace(/\n+/g, ". ")
++      .replace(/\.\s*\./g, ".")
++      .replace(/\s+/g, " ")
++      .trim();
++  }
++
++  function hablar(texto) {
++    if (!("speechSynthesis" in window)) {
++      status.textContent = "La lectura en voz alta no está disponible en este navegador.";
++      return;
++    }
++    window.speechSynthesis.cancel();
++    const limpio = textoParaVoz(texto);
++    if (!limpio) return;
++    const habla = new SpeechSynthesisUtterance(limpio);
++    habla.lang = vozElegida?.lang || "es-CO";
++    if (vozElegida) habla.voice = vozElegida;
++    habla.rate = 1;
++    habla.pitch = 1;
++    window.speechSynthesis.speak(habla);
++  }
++
++  function detenerVoz() {
++    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+   }
+ 
+-  launcher.addEventListener("click", () => {
+-    if (panel.hidden) openPanel();
+-    else closePanel();
++  function pintarBotonVoz() {
++    vozBtn.innerHTML = estado.vozActiva ? ICONOS.volOn : ICONOS.volOff;
++    vozBtn.setAttribute("aria-pressed", String(estado.vozActiva));
++    const etiqueta = estado.vozActiva ? "Silenciar respuestas en voz alta" : "Activar respuestas en voz alta";
++    vozBtn.setAttribute("aria-label", etiqueta);
++    vozBtn.title = etiqueta;
++    vozBtn.classList.toggle("is-off", !estado.vozActiva);
++  }
++
++  vozBtn.addEventListener("click", () => {
++    estado.vozActiva = !estado.vozActiva;
++    guardarVoz(estado.vozActiva);
++    if (!estado.vozActiva) detenerVoz();
++    pintarBotonVoz();
++    status.textContent = estado.vozActiva ? "Voz activada." : "Voz silenciada.";
+   });
+ 
+-  close.addEventListener("click", closePanel);
++  /* ------------------------------ mensajes -------------------------------- */
++
++  const horaActual = () => new Date().toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" });
+ 
+-  function addMessage(message, type) {
++  function crearMensaje({ tipo, texto, enlaces, hora }) {
+     const wrapper = document.createElement("div");
+-    wrapper.className = `sidovi-ai-message ${type}`;
++    wrapper.className = `sidovi-ai-message ${tipo}`;
+ 
+     const bubble = document.createElement("div");
+     bubble.className = "sidovi-ai-bubble";
+-    bubble.textContent = message;
++    bubble.textContent = texto; // textContent: nunca se interpreta HTML
+     wrapper.appendChild(bubble);
+ 
+-    if (type === "assistant") {
+-      const speak = document.createElement("button");
+-      speak.type = "button";
+-      speak.className = "sidovi-ai-speak";
+-      speak.textContent = "🔊 Escuchar";
+-      speak.dataset.speak = message;
+-      wrapper.appendChild(speak);
++    if (tipo === "assistant" && Array.isArray(enlaces) && enlaces.length) {
++      const fila = document.createElement("div");
++      fila.className = "sidovi-ai-links";
++      enlaces.forEach((e) => {
++        if (!e || typeof e.url !== "string" || !/^[\w.-]+\.html$/.test(e.url)) return; // solo páginas internas
++        const a = document.createElement("a");
++        a.className = "sidovi-ai-link";
++        a.href = e.url;
++        a.textContent = e.texto || e.url;
++        fila.appendChild(a);
++      });
++      if (fila.children.length) wrapper.appendChild(fila);
++    }
++
++    const pie = document.createElement("div");
++    pie.className = "sidovi-ai-meta";
++
++    if (tipo === "assistant") {
++      const hablarBtn = document.createElement("button");
++      hablarBtn.type = "button";
++      hablarBtn.className = "sidovi-ai-speak";
++      hablarBtn.innerHTML = `${ICONOS.speak}<span>Escuchar</span>`;
++      hablarBtn.dataset.accion = "hablar";
++      pie.appendChild(hablarBtn);
++
++      const copiarBtn = document.createElement("button");
++      copiarBtn.type = "button";
++      copiarBtn.className = "sidovi-ai-speak";
++      copiarBtn.innerHTML = `${ICONOS.copy}<span>Copiar</span>`;
++      copiarBtn.dataset.accion = "copiar";
++      pie.appendChild(copiarBtn);
+     }
+ 
+-    const time = document.createElement("span");
+-    time.className = "sidovi-ai-time";
+-    time.textContent = type === "user" ? "Tú" : "SIDOVI AI";
+-    wrapper.appendChild(time);
++    const tiempo = document.createElement("span");
++    tiempo.className = "sidovi-ai-time";
++    tiempo.textContent = `${tipo === "user" ? "Tú" : "SIDOVI AI"} · ${hora || horaActual()}`;
++    pie.appendChild(tiempo);
++    wrapper.appendChild(pie);
+ 
+-    messages.appendChild(wrapper);
++    wrapper._texto = texto;
++    return wrapper;
++  }
++
++  function agregarMensaje(datos, { guardar = true } = {}) {
++    const completo = { ...datos, hora: datos.hora || horaActual() };
++    messages.appendChild(crearMensaje(completo));
+     messages.scrollTop = messages.scrollHeight;
++    if (guardar) {
++      estado.historial.push({ tipo: completo.tipo, texto: completo.texto, enlaces: completo.enlaces || [], hora: completo.hora });
++      guardarHistorial();
++    }
+   }
+ 
++  messages.addEventListener("click", async (event) => {
++    const boton = event.target.closest("[data-accion]");
++    if (!boton) return;
++    const mensaje = boton.closest(".sidovi-ai-message");
++    const texto = mensaje?._texto || "";
++    if (boton.dataset.accion === "hablar") {
++      hablar(texto);
++    } else if (boton.dataset.accion === "copiar") {
++      try {
++        await navigator.clipboard.writeText(texto);
++        status.textContent = "Respuesta copiada.";
++      } catch (_) {
++        status.textContent = "No se pudo copiar la respuesta.";
++      }
++    }
++  });
+ 
+-  form.addEventListener("submit", async (event) => {
+-    event.preventDefault();
++  function mostrarEscribiendo() {
++    const el = document.createElement("div");
++    el.className = "sidovi-ai-message assistant sidovi-ai-typing";
++    el.id = "sidoviAiTyping";
++    el.setAttribute("aria-label", "SIDOVI AI está escribiendo");
++    el.innerHTML = '<div class="sidovi-ai-bubble"><span></span><span></span><span></span></div>';
++    messages.appendChild(el);
++    messages.scrollTop = messages.scrollHeight;
++  }
++  function ocultarEscribiendo() {
++    document.getElementById("sidoviAiTyping")?.remove();
++  }
++
++  function pintarSugerencias(lista) {
++    estado.sugerencias = Array.isArray(lista) ? lista.slice(0, 4) : [];
++    chips.textContent = "";
++    estado.sugerencias.forEach((texto) => {
++      const b = document.createElement("button");
++      b.type = "button";
++      b.className = "sidovi-ai-suggestion";
++      b.textContent = texto;
++      b.addEventListener("click", () => enviar(texto));
++      chips.appendChild(b);
++    });
++    document.getElementById("sidoviAiSuggestions").hidden = estado.sugerencias.length === 0;
++    // Al aparecer/desaparecer las sugerencias cambia el alto del chat: se vuelve al final.
++    requestAnimationFrame(() => { messages.scrollTop = messages.scrollHeight; });
++  }
+ 
+-    const question = input.value.trim();
+-    if (!question) return;
++  /* ------------------------------ envío ----------------------------------- */
+ 
+-    const sendButton = document.getElementById("sidoviAiSend");
++  async function enviar(pregunta) {
++    const texto = String(pregunta || "").trim();
++    if (!texto || estado.enviando) return;
+ 
+-    addMessage(question, "user");
++    detenerVoz();
++    estado.enviando = true;
++    estado.soloSaludo = false;
++    agregarMensaje({ tipo: "user", texto });
+     input.value = "";
+     input.disabled = true;
+-    sendButton.disabled = true;
++    sendBtn.disabled = true;
++    pintarSugerencias([]);
+     status.textContent = "Consultando la información de SIDOVI...";
++    mostrarEscribiendo();
+ 
+     try {
+-      const response = await fetch("/api/sidovi-ai/consulta", {
++      const respuesta = await fetch(API_CONSULTA, {
+         method: "POST",
+-        headers: {
+-          "Content-Type": "application/json"
+-        },
++        headers: { "Content-Type": "application/json" },
+         credentials: "same-origin",
+-        body: JSON.stringify({
+-          pregunta: question
+-        })
++        body: JSON.stringify({ pregunta: texto })
+       });
+ 
+-      const data = await response.json();
++      let datos = {};
++      try { datos = await respuesta.json(); } catch (_) { /* respuesta sin JSON */ }
+ 
+-      if (!response.ok) {
+-        throw new Error(
+-            data.error || "No fue posible consultar SIDOVI."
+-        );
++      if (!respuesta.ok) {
++        const mensajeError = respuesta.status === 401
++          ? "Tu sesión expiró. Inicia sesión de nuevo para seguir consultando."
++          : datos.error || "No fue posible consultar SIDOVI.";
++        throw new Error(mensajeError);
+       }
+ 
+-      const answer = data.respuesta ||
+-          "No se recibió una respuesta del sistema.";
+-
+-      addMessage(answer, "assistant");
+-      status.textContent = "Consulta completada.";
+-
+-      // Leer la respuesta automáticamente.
+-      speakText(answer);
+-
++      const textoRespuesta = datos.respuesta || "No se recibió una respuesta del sistema.";
++      ocultarEscribiendo();
++      agregarMensaje({ tipo: "assistant", texto: textoRespuesta, enlaces: datos.enlaces });
++      pintarSugerencias(datos.sugerencias);
++      guardarHistorial();
++      status.textContent = "";
++      if (estado.vozActiva) hablar(textoRespuesta);
+     } catch (error) {
+-      console.error("Error de SIDOVI AI:", error);
+-
+-      addMessage(
+-          error.message || "No fue posible conectar con SIDOVI.",
+-          "assistant"
+-      );
+-
++      ocultarEscribiendo();
++      agregarMensaje({ tipo: "assistant", texto: error.message || "No fue posible conectar con SIDOVI." });
++      pintarSugerencias(SUGERENCIAS_INICIALES[estado.rol] || SUGERENCIAS_INICIALES._);
+       status.textContent = "No se pudo completar la consulta.";
+-
+     } finally {
++      estado.enviando = false;
+       input.disabled = false;
+-      sendButton.disabled = false;
+-      input.focus();
++      sendBtn.disabled = false;
++      if (!panel.hidden) input.focus();
+     }
+-  });
+-
++  }
+ 
+   form.addEventListener("submit", (event) => {
+     event.preventDefault();
++    enviar(input.value);
++  });
+ 
+-    const question = input.value.trim();
+-    if (!question) return;
++  /* ------------------------------ panel ----------------------------------- */
+ 
+-    addMessage(question, "user");
+-    input.value = "";
+-    showDemoNotice();
++  function abrirPanel() {
++    panel.hidden = false;
++    launcher.setAttribute("aria-expanded", "true");
++    launcher.setAttribute("aria-label", "Cerrar SIDOVI AI");
++    messages.scrollTop = messages.scrollHeight;
+     input.focus();
+-  });
++    guardarHistorial(true);
++  }
+ 
+-  root.querySelectorAll(".sidovi-ai-suggestion").forEach((button) => {
+-    button.addEventListener("click", () => {
+-      input.value = button.textContent.trim();
+-      input.focus();
+-    });
+-  });
++  function cerrarPanel({ devolverFoco = true } = {}) {
++    panel.hidden = true;
++    launcher.setAttribute("aria-expanded", "false");
++    launcher.setAttribute("aria-label", "Abrir SIDOVI AI");
++    detenerReconocimiento();
++    detenerVoz();
++    guardarHistorial(false);
++    if (devolverFoco) launcher.focus();
++  }
+ 
+-  function speakText(text) {
+-    if (!("speechSynthesis" in window)) {
+-      status.textContent = "La lectura de voz no está disponible en este navegador.";
+-      return;
+-    }
++  launcher.addEventListener("click", () => (panel.hidden ? abrirPanel() : cerrarPanel()));
++  closeBtn.addEventListener("click", () => cerrarPanel());
+ 
+-    window.speechSynthesis.cancel();
++  document.addEventListener("keydown", (event) => {
++    if (event.key === "Escape" && !panel.hidden) cerrarPanel();
++  });
+ 
+-    const utterance = new SpeechSynthesisUtterance(text);
+-    utterance.lang = "es-CO";
+-    utterance.rate = 1;
+-    utterance.pitch = 1;
++  window.addEventListener("pagehide", detenerVoz);
+ 
+-    window.speechSynthesis.speak(utterance);
++  function saludoInicial() {
++    const primerNombre = String(estado.nombre || "").trim().split(/\s+/)[0];
++    return `¡Hola${primerNombre ? `, ${primerNombre}` : ""}! Soy SIDOVI AI. Puedo contarte cómo van las postulaciones, entrevistas, exámenes y contratos, y explicarte cómo funciona el sistema. ¿Qué deseas saber?`;
+   }
+ 
+-  messages.addEventListener("click", (event) => {
+-    const button = event.target.closest("[data-speak]");
+-    if (!button) return;
++  function reiniciarConversacion() {
++    estado.historial = [];
++    messages.textContent = "";
++    estado.soloSaludo = true;
++    agregarMensaje({ tipo: "assistant", texto: saludoInicial() });
++    pintarSugerencias(SUGERENCIAS_INICIALES[estado.rol] || SUGERENCIAS_INICIALES._);
++    guardarHistorial();
++  }
+ 
+-    speakText(button.dataset.speak);
++  limpiarBtn.addEventListener("click", () => {
++    detenerVoz();
++    reiniciarConversacion();
++    status.textContent = "Conversación borrada.";
+   });
+ 
+-  const SpeechRecognition =
+-    window.SpeechRecognition || window.webkitSpeechRecognition;
++  /* ------------------------------ voz (entrada) --------------------------- */
+ 
+-  let recognition = null;
++  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
++  let reconocimiento = null;
+ 
+-  function stopRecognition() {
+-    if (recognition) {
+-      try {
+-        recognition.stop();
+-      } catch (_) {}
++  function detenerReconocimiento() {
++    if (reconocimiento) {
++      try { reconocimiento.stop(); } catch (_) { /* ya detenido */ }
+     }
+     mic.classList.remove("recording");
+   }
+ 
+   if (SpeechRecognition) {
+-    recognition = new SpeechRecognition();
+-    recognition.lang = "es-CO";
+-    recognition.continuous = false;
+-    recognition.interimResults = false;
++    reconocimiento = new SpeechRecognition();
++    reconocimiento.lang = "es-CO";
++    reconocimiento.continuous = false;
++    reconocimiento.interimResults = false;
+ 
+-    recognition.onstart = () => {
++    reconocimiento.onstart = () => {
++      detenerVoz(); // que no se escuche a sí mismo
+       mic.classList.add("recording");
++      mic.setAttribute("aria-pressed", "true");
+       status.textContent = "Te estoy escuchando...";
+     };
+-
+-    recognition.onresult = (event) => {
+-      const transcript = event.results[0][0].transcript;
+-      input.value = transcript;
+-      input.focus();
+-      status.textContent = "Pregunta reconocida. Puedes enviarla.";
++    reconocimiento.onresult = (event) => {
++      const dictado = event.results[0][0].transcript;
++      input.value = dictado;
++      enviar(dictado); // conversación manos libres: se envía solo
+     };
+-
+-    recognition.onerror = () => {
+-      status.textContent = "No pude reconocer tu voz. Intenta nuevamente.";
++    reconocimiento.onerror = (event) => {
++      const sinPermiso = event.error === "not-allowed" || event.error === "service-not-allowed";
++      status.textContent = sinPermiso
++        ? "Permite el acceso al micrófono en tu navegador para dictar."
++        : "No pude reconocer tu voz. Intenta nuevamente.";
+       mic.classList.remove("recording");
+     };
+-
+-    recognition.onend = () => {
++    reconocimiento.onend = () => {
+       mic.classList.remove("recording");
++      mic.setAttribute("aria-pressed", "false");
+     };
+ 
+     mic.addEventListener("click", () => {
+       try {
+-        if (mic.classList.contains("recording")) {
+-          stopRecognition();
+-        } else {
+-          recognition.start();
+-        }
++        if (mic.classList.contains("recording")) detenerReconocimiento();
++        else reconocimiento.start();
+       } catch (_) {
+         status.textContent = "No fue posible iniciar el micrófono.";
+       }
+     });
+   } else {
+     mic.disabled = true;
+-    mic.title = "El reconocimiento de voz no está disponible en este navegador";
+-    status.textContent = "Puedes escribir tus preguntas. El dictado no está disponible.";
++    mic.title = "El dictado por voz no está disponible en este navegador (prueba con Chrome o Edge)";
++    status.textContent = "Puedes escribir tus preguntas. El dictado no está disponible en este navegador.";
+   }
+ 
+-  document.addEventListener("keydown", (event) => {
+-    if (event.key === "Escape" && !panel.hidden) closePanel();
+-  });
++  /* ------------------------------ arranque -------------------------------- */
++
++  pintarBotonVoz();
++
++  const guardado = leerHistorial();
++  if (guardado && guardado.historial.length) {
++    estado.historial = guardado.historial;
++    estado.soloSaludo = estado.historial.length <= 1;
++    estado.historial.forEach((m) => messages.appendChild(crearMensaje(m)));
++    pintarSugerencias(guardado.sugerencias);
++    if (guardado.abierto) abrirPanel();
++  } else {
++    reiniciarConversacion();
++  }
++
++  // Rol y nombre: personalizan el saludo y las sugerencias iniciales.
++  fetch(API_ME, { credentials: "same-origin" })
++    .then((r) => (r.ok ? r.json() : null))
++    .then((datos) => {
++      if (!datos) return;
++      estado.rol = datos.rol || null;
++      estado.nombre = datos.usuario?.nombre_completo || "";
++      if (estado.soloSaludo && !estado.enviando) {
++        // Solo el saludo: se rehace con el nombre y las sugerencias del rol.
++        reiniciarConversacion();
++      } else if (!estado.sugerencias.length) {
++        pintarSugerencias(SUGERENCIAS_INICIALES[estado.rol] || SUGERENCIAS_INICIALES._);
++      }
++    })
++    .catch(() => { /* sin sesión: se mantiene el saludo genérico */ });
+ })();
+diff --git a/server.js b/server.js
+index 532b3fd..449c6b1 100644
+--- a/server.js
++++ b/server.js
+@@ -6,6 +6,8 @@ const cors = require('cors');
+ const path = require('path');
+ const bcrypt = require('bcryptjs');
+ const { Pool } = require('pg');
++const rateLimit = require('express-rate-limit');
++const { responder: responderSidoviAi } = require('./server/sidovi-ai');
+ 
+ const app = express();
+ const PORT = Number(process.env.PORT || 3000);
+@@ -5853,156 +5855,44 @@ app.post('/api/auth/logout', requireRoles('RRHH', 'Gerente'), (req, res) => {
+ 
+ // ============================================================
+ // SIDOVI AI - CONSULTAS DE SOLO LECTURA
++// La lógica vive en server/sidovi-ai.js (probado de forma independiente).
+ // ============================================================
+ 
++const sidoviAiLimiter = rateLimit({
++  windowMs: 60 * 1000,
++  limit: 30, // 30 preguntas por minuto y por usuario
++  standardHeaders: true,
++  legacyHeaders: false,
++  keyGenerator: (req) => `sidovi-ai:${req.session?.id_usuario ?? 'anon'}`,
++  validate: { keyGeneratorIpFallback: false },
++  message: { error: 'Estás consultando muy rápido. Espera unos segundos e inténtalo de nuevo.' }
++});
++
+ app.post(
+   '/api/sidovi-ai/consulta',
+   requireRoles('RRHH', 'Gerente'),
++  sidoviAiLimiter,
+   async (req, res) => {
+     try {
+-      const pregunta = String(req.body?.pregunta || '')
+-        .trim()
+-        .toLowerCase()
+-        .normalize('NFD')
+-        .replace(/[\u0300-\u036f]/g, '');
++      const pregunta = String(req.body?.pregunta || '').trim();
+ 
+       if (!pregunta) {
+-        return res.status(400).json({
+-          error: 'Escribe una pregunta para SIDOVI AI.'
+-        });
++        return res.status(400).json({ error: 'Escribe una pregunta para SIDOVI AI.' });
+       }
+-
+       if (pregunta.length > 500) {
+-        return res.status(400).json({
+-          error: 'La pregunta supera el límite permitido.'
+-        });
++        return res.status(400).json({ error: 'La pregunta supera el límite permitido.' });
+       }
+ 
+-      // Todos los indicadores se consultan mediante SELECT.
+-      const resultado = await db.query(`
+-        SELECT
+-          (
+-            SELECT COUNT(*)::int
+-            FROM postulacion
+-            WHERE fecha_postulacion >= CURRENT_DATE - INTERVAL '7 days'
+-          ) AS postulaciones_nuevas,
+-
+-          (
+-            SELECT COUNT(*)::int
+-            FROM postulacion
+-            WHERE UPPER(TRIM(estado)) = 'EN_REVISION'
+-          ) AS postulaciones_revision,
+-
+-          (
+-            SELECT COUNT(*)::int
+-            FROM entrevista
+-            WHERE UPPER(TRIM(estado)) = 'PROGRAMADA'
+-              AND fecha_entrevista >= CURRENT_TIMESTAMP
+-          ) AS entrevistas_programadas,
+-
+-          (
+-            SELECT COUNT(*)::int
+-            FROM entrevista
+-            WHERE UPPER(TRIM(estado)) = 'REALIZADA'
+-          ) AS entrevistas_realizadas,
+-
+-          (
+-            SELECT COUNT(*)::int
+-            FROM examen_programado
+-            WHERE UPPER(TRIM(estado)) = 'PROGRAMADO'
+-              AND fecha >= CURRENT_DATE
+-          ) AS examenes_programados,
+-
+-          (
+-            SELECT COUNT(*)::int
+-            FROM examen_programado
+-            WHERE UPPER(TRIM(resultado)) = 'PENDIENTE'
+-          ) AS examenes_pendientes_revision,
+-
+-          (
+-            SELECT COUNT(*)::int
+-            FROM postulacion p
+-            WHERE UPPER(TRIM(p.estado)) IN (
+-              'PENDIENTE_CONTRATO',
+-              'FIRMA_CONTRATO_AGENDADA'
+-            )
+-            AND NOT EXISTS (
+-              SELECT 1
+-              FROM contrato c
+-              WHERE c.id_postulacion = p.id_postulacion
+-            )
+-          ) AS contratos_pendientes
+-      `);
+-
+-      const datos = resultado.rows[0];
+-      let respuesta = '';
+-
+-      if (
+-        pregunta.includes('postulacion') ||
+-        pregunta.includes('nueva') ||
+-        pregunta.includes('reciente')
+-      ) {
+-        respuesta =
+-          `En los últimos 7 días se registraron ${datos.postulaciones_nuevas} postulaciones nuevas.`;
+-      } else if (
+-        pregunta.includes('revision') ||
+-        pregunta.includes('revisar')
+-      ) {
+-        respuesta =
+-          `Actualmente hay ${datos.postulaciones_revision} postulaciones en revisión.`;
+-      } else if (pregunta.includes('entrevista')) {
+-        if (pregunta.includes('realizada')) {
+-          respuesta =
+-            `Hay ${datos.entrevistas_realizadas} entrevistas registradas como realizadas.`;
+-        } else {
+-          respuesta =
+-            `Hay ${datos.entrevistas_programadas} entrevistas programadas pendientes de realizar.`;
+-        }
+-      } else if (pregunta.includes('examen')) {
+-        if (
+-          pregunta.includes('pendiente') ||
+-          pregunta.includes('revision') ||
+-          pregunta.includes('resultado')
+-        ) {
+-          respuesta =
+-            `Hay ${datos.examenes_pendientes_revision} exámenes con resultado pendiente.`;
+-        } else {
+-          respuesta =
+-            `Hay ${datos.examenes_programados} exámenes programados desde hoy en adelante.`;
+-        }
+-      } else if (pregunta.includes('contrato')) {
+-        respuesta =
+-          `Hay ${datos.contratos_pendientes} postulaciones pendientes de contratación que todavía no tienen contrato registrado.`;
+-      } else if (
+-        pregunta.includes('pendiente') ||
+-        pregunta.includes('debo hacer')
+-      ) {
+-        if (req.session.rol === 'RRHH') {
+-          respuesta =
+-            `Resumen de Recursos Humanos: ${datos.postulaciones_revision} postulaciones en revisión, ${datos.examenes_pendientes_revision} exámenes con resultado pendiente y ${datos.examenes_programados} exámenes programados.`;
+-        } else {
+-          respuesta =
+-            `Resumen de Gerencia: ${datos.entrevistas_programadas} entrevistas programadas, ${datos.contratos_pendientes} postulaciones pendientes de contratación y ${datos.entrevistas_realizadas} entrevistas realizadas.`;
+-        }
+-      } else if (
+-        pregunta.includes('programado') ||
+-        pregunta.includes('proceso')
+-      ) {
+-        respuesta =
+-          `Procesos programados: ${datos.entrevistas_programadas} entrevistas y ${datos.examenes_programados} exámenes.`;
+-      } else {
+-        respuesta =
+-          'Puedo consultar postulaciones nuevas, postulaciones en revisión, entrevistas, exámenes y contratos pendientes. ¿Qué información necesitas?';
+-      }
+-
+-      return res.json({ respuesta });
++      const resultado = await responderSidoviAi(db, {
++        pregunta,
++        rol: req.session.rol,
++        usuarioId: req.session.id_usuario,
++        nombre: req.session.usuario?.nombre_completo
++      });
+ 
++      return res.json(resultado);
+     } catch (error) {
+-      errorResponse(
+-        res,
+-        error,
+-        'No fue posible consultar la información de SIDOVI AI.'
+-      );
++      errorResponse(res, error, 'No fue posible consultar la información de SIDOVI AI.');
+     }
+   }
+ );
+diff --git a/server/sidovi-ai.js b/server/sidovi-ai.js
+new file mode 100644
+index 0000000..35a8635
+--- /dev/null
++++ b/server/sidovi-ai.js
+@@ -0,0 +1,648 @@
++'use strict';
++
++/**
++ * SIDOVI AI - motor de respuestas (solo lectura).
++ *
++ * Interpreta preguntas en español, detecta el TEMA (postulaciones, entrevistas,
++ * exámenes, contratos, vacantes, sedes...), el TIEMPO (hoy, mañana, semana, mes),
++ * la SEDE y el ESTADO por el que se pregunta, y responde con consultas SELECT
++ * parametrizadas.
++ *
++ * Diseño:
++ *  - Cada tema puntúa por palabras clave; gana el de mayor puntaje (ya no gana
++ *    "el primer if que coincida").
++ *  - Nunca se concatena texto del usuario en SQL: todo va por parámetros.
++ *  - `opciones.fallback` permite conectar más adelante un modelo de IA para
++ *    preguntas que las reglas no entienden.
++ *
++ * Devuelve: { respuesta: string, enlaces: [{texto, url}], sugerencias: [string] }
++ */
++
++const TZ = 'America/Bogota';
++const HOY = `(NOW() AT TIME ZONE '${TZ}')::date`;
++const AHORA = `(NOW() AT TIME ZONE '${TZ}')`;
++const MAX_LISTA = 6;
++
++const ESTADOS = {
++  EN_REVISION: 'En revisión',
++  APROBADO_RRHH: 'Hoja de vida aprobada',
++  HOJA_VIDA_APROBADA: 'Hoja de vida aprobada',
++  RECHAZADO_RRHH: 'Rechazado por RRHH',
++  ENTREVISTA: 'Entrevista',
++  ENTREVISTA_PENDIENTE: 'Entrevista pendiente',
++  ENTREVISTA_AGENDADA: 'Entrevista agendada',
++  APROBADO: 'Entrevista aprobada',
++  RECHAZADO: 'Rechazado',
++  EXAMENES_PENDIENTES: 'Exámenes pendientes',
++  EXAMENES_AGENDADOS: 'Exámenes agendados',
++  EXAMENES_PROGRAMADOS: 'Exámenes agendados',
++  EXAMENES_EN_REVISION: 'Exámenes en revisión',
++  EXAMENES_APROBADOS: 'Exámenes aprobados',
++  PENDIENTE_CONTRATO: 'Pendiente de contrato',
++  FIRMA_CONTRATO_AGENDADA: 'Firma de contrato agendada',
++  CONTRATADO: 'Contratado',
++  CANCELADO: 'Cancelado',
++};
++
++const etiquetaEstado = (estado) =>
++  ESTADOS[String(estado || '').trim().toUpperCase()] ||
++  String(estado || '').replace(/_/g, ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase());
++
++/* ------------------------------ utilidades ------------------------------ */
++
++function normalizar(texto) {
++  return String(texto || '')
++    .toLowerCase()
++    .normalize('NFD')
++    .replace(/[\u0300-\u036f]/g, '')
++    .replace(/[^a-z0-9\s]/g, ' ')
++    .replace(/\s+/g, ' ')
++    .trim();
++}
++
++const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
++
++function formatoFechaHora(valor) {
++  if (!valor) return '';
++  const d = new Date(valor);
++  if (Number.isNaN(d.getTime())) return '';
++  const fecha = d.toLocaleDateString('es-CO', { weekday: 'short', day: 'numeric', month: 'short' });
++  const hora = d.toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit', hour12: true });
++  return `${fecha}, ${hora}`;
++}
++
++function formatoFecha(valor) {
++  if (!valor) return '';
++  const d = new Date(valor);
++  if (Number.isNaN(d.getTime())) return '';
++  return d.toLocaleDateString('es-CO', { weekday: 'short', day: 'numeric', month: 'short' });
++}
++
++/* ------------------------------ interpretación -------------------------- */
++
++// Palabras (por prefijo) que identifican cada tema. `peso` desempata:
++// los temas específicos ganan sobre los genéricos.
++const TEMAS = [
++  { id: 'entrevistas', peso: 2, claves: ['entrevista'] },
++  { id: 'examenes', peso: 2, claves: ['examen', 'medico', 'psicotecnic'] },
++  { id: 'contratos', peso: 2, claves: ['contrato', 'firma', 'firmar', 'contratad'] },
++  { id: 'vacantes', peso: 2, claves: ['vacante', 'oferta', 'cargo'] },
++  { id: 'sedes', peso: 2, claves: ['sede', 'sucursal', 'ciudad'] },
++  { id: 'postulaciones', peso: 1, claves: ['postulacion', 'postulant', 'aspirante', 'candidato', 'solicitud', 'hoja de vida', 'hojas de vida'] },
++  { id: 'pendientes', peso: 0.5, claves: ['pendiente', 'por hacer', 'tareas', 'resumen', 'que tengo', 'que debo', 'prioridad', 'urgente'] },
++  { id: 'procesos', peso: 0.5, claves: ['programado', 'agendado', 'proceso'] },
++];
++
++function detectarTema(q) {
++  let mejor = null;
++  for (const tema of TEMAS) {
++    const aciertos = tema.claves.filter((c) => new RegExp(`\\b${c}`).test(q)).length;
++    if (!aciertos) continue;
++    const puntaje = aciertos + tema.peso;
++    if (!mejor || puntaje > mejor.puntaje) mejor = { id: tema.id, puntaje };
++  }
++  return mejor ? mejor.id : null;
++}
++
++function detectarTiempo(q) {
++  if (/\bhoy\b/.test(q)) return 'hoy';
++  if (/\bmanana\b/.test(q)) return 'manana';
++  if (/\b(semana|7 dias|siete dias)\b/.test(q)) return 'semana';
++  if (/\b(mes|30 dias|treinta dias)\b/.test(q)) return 'mes';
++  return null;
++}
++
++/** Fragmento SQL (sin datos del usuario) para filtrar una columna FECHA hacia adelante. */
++function rangoFuturo(col, tiempo) {
++  switch (tiempo) {
++    case 'hoy': return `${col}::date = ${HOY}`;
++    case 'manana': return `${col}::date = ${HOY} + 1`;
++    case 'semana': return `${col}::date >= ${HOY} AND ${col}::date < ${HOY} + 7`;
++    case 'mes': return `${col}::date >= ${HOY} AND ${col}::date < ${HOY} + 30`;
++    default: return null;
++  }
++}
++
++/** Fragmento SQL para filtrar una columna FECHA hacia atrás ("nuevas", "de la semana"). */
++function rangoPasado(col, tiempo) {
++  switch (tiempo) {
++    case 'hoy': return `${col} = ${HOY}`;
++    case 'manana': return null;
++    case 'semana': return `${col} >= ${HOY} - 7`;
++    case 'mes': return `${col} >= ${HOY} - 30`;
++    default: return null;
++  }
++}
++
++const TEXTO_TIEMPO = { hoy: 'hoy', manana: 'mañana', semana: 'en los próximos 7 días', mes: 'en los próximos 30 días' };
++const TEXTO_TIEMPO_PASADO = { hoy: 'hoy', semana: 'en los últimos 7 días', mes: 'en los últimos 30 días' };
++
++function detectarEstadoPostulacion(q) {
++  if (/(hoja de vida|hojas de vida).*(aprobad)|preseleccion|preseleccionad/.test(q)) return { estados: ['APROBADO_RRHH', 'HOJA_VIDA_APROBADA'], etiqueta: 'con hoja de vida aprobada' };
++  if (/revision|revisar|por revisar|en proceso|sin revisar/.test(q)) return { estados: ['EN_REVISION'], etiqueta: 'en revisión' };
++  if (/contratad/.test(q)) return { estados: ['CONTRATADO'], etiqueta: 'contratadas' };
++  if (/rechazad|descartad/.test(q)) return { estados: ['RECHAZADO_RRHH', 'RECHAZADO'], etiqueta: 'rechazadas' };
++  if (/aprobad/.test(q)) return { estados: ['APROBADO_RRHH', 'HOJA_VIDA_APROBADA', 'APROBADO'], etiqueta: 'aprobadas' };
++  return null;
++}
++
++const quiereLista = (q) => /\b(quien|quienes|cual|cuales|lista|listame|nombres?|detalle|muestrame|dime|ver|mostrar)\b/.test(q);
++const quiereMios = (q) => /\b(mis|mi agenda|mias|mios)\b/.test(q);
++
++/* ------------------------------ enlaces por rol ------------------------- */
++
++function enlacesPara(rol, ...claves) {
++  const esGerente = rol === 'Gerente';
++  const mapa = {
++    postulantes: { texto: 'Ver postulantes', url: esGerente ? 'evaluar.html' : 'postulantes.html' },
++    hojas: { texto: 'Revisar hojas de vida', url: 'hojasdevida.html' },
++    agenda: { texto: 'Abrir agenda', url: esGerente ? 'gerente.html' : 'agenda.html' },
++    evaluar: { texto: 'Evaluar candidatos', url: 'evaluar.html' },
++    examenes: { texto: 'Ir a exámenes', url: 'examenes.html' },
++    contratos: { texto: 'Ir a contratos', url: 'contrato.html' },
++    reportes: { texto: 'Ver reportes', url: 'reporte.html' },
++    cargos: { texto: 'Gestionar cargos', url: 'cargos.html' },
++    perfil: { texto: 'Mi perfil', url: 'mi-perfil.html' },
++    dashboard: { texto: 'Ir al inicio', url: esGerente ? 'gerente.html' : 'RRHH.html' },
++  };
++  // RRHH no entra a evaluar.html y Gerente no entra a RRHH.html/cargos.html (ver protectedPages).
++  return claves
++    .map((c) => mapa[c])
++    .filter(Boolean)
++    .filter((e) => !(esGerente && ['cargos.html', 'postulantes.html', 'hojasdevida.html', 'agenda.html', 'RRHH.html'].includes(e.url)))
++    .filter((e) => !(!esGerente && ['evaluar.html', 'gerente.html'].includes(e.url)));
++}
++
++function sugerenciasPara(rol) {
++  return rol === 'Gerente'
++    ? ['¿Qué entrevistas tengo hoy?', '¿Qué tengo pendiente?', '¿Qué contratos están pendientes?', '¿Cómo funciona el proceso?']
++    : ['¿Qué tengo pendiente?', '¿Cuántas postulaciones están en revisión?', '¿Qué exámenes hay por verificar?', '¿Cómo funciona el proceso?'];
++}
++
++/* ------------------------------ base de conocimiento -------------------- */
++
++// Respuestas fijas sobre cómo funciona SIDOVI (no consultan la base de datos).
++const CONOCIMIENTO = [
++  {
++    patron: /flujo|proceso de seleccion|etapas|como funciona|paso a paso|pasos|que hace sidovi|para que sirve/,
++    respuesta:
++      'Así avanza un candidato en SIDOVI:\n' +
++      '1. Se postula a una vacante y queda En revisión.\n' +
++      '2. RRHH revisa la hoja de vida y la aprueba o la rechaza.\n' +
++      '3. Se agenda la entrevista y Gerencia la evalúa.\n' +
++      '4. Si la entrevista se aprueba, se programan los exámenes.\n' +
++      '5. Se cargan los resultados y RRHH los verifica.\n' +
++      '6. Se agenda la firma y se genera el contrato; el candidato queda Contratado.',
++    enlaces: ['dashboard'],
++  },
++  {
++    patron: /que significa|significado|que quiere decir|estados|que es .*(estado)/,
++    respuesta:
++      'Estados principales de una postulación:\n' +
++      '• En revisión: RRHH aún no revisa la hoja de vida.\n' +
++      '• Hoja de vida aprobada: pasa a entrevista.\n' +
++      '• Entrevista / Entrevista agendada: espera o tiene fecha de entrevista.\n' +
++      '• Exámenes pendientes / agendados / en revisión: etapa de exámenes y verificación.\n' +
++      '• Pendiente de contrato / Firma agendada: listo para contratar.\n' +
++      '• Contratado: proceso terminado.\n' +
++      '• Rechazado: salió del proceso en alguna etapa.',
++    enlaces: [],
++  },
++  {
++    patron: /reporte|informe|pdf|exportar|descargar|historial/,
++    respuesta:
++      'En Reportes puedes filtrar por fechas, ver el historial completo de cada aspirante y generar el reporte en PDF.',
++    enlaces: ['reportes'],
++  },
++  {
++    patron: /(crear|agregar|nuevo|editar|desactivar|activar|modificar).*(cargo|vacante)|como .*(cargo)/,
++    respuesta:
++      'Los cargos se crean, editan y desactivan desde la sección Cargos (solo RRHH); cada cargo queda asociado a una sede.',
++    enlaces: ['cargos'],
++  },
++  {
++    patron: /contrasena|clave|password|foto de perfil|mi perfil|perfil/,
++    respuesta:
++      'En Mi perfil puedes ver y actualizar tus datos y cambiar tu contraseña.',
++    enlaces: ['perfil'],
++  },
++  {
++    patron: /que puedes hacer|ayuda|en que me ayudas|que sabes|como te uso|comandos|opciones/,
++    respuesta:
++      'Puedo decirte cuántas postulaciones hay (por estado, sede o fecha), qué entrevistas, exámenes y firmas de contrato hay programados, ' +
++      'qué tienes pendiente, cuántas vacantes están abiertas, buscar el estado de un candidato por su nombre ' +
++      '("estado de Juan Pérez") y explicarte cómo funciona el proceso. Solo leo información; no modifico nada.',
++    enlaces: [],
++  },
++];
++
++/* ------------------------------ consultas ------------------------------- */
++
++async function hPostulaciones({ db, q, sede, tiempo, rol }) {
++  const params = [];
++  const where = [];
++  const join = 'JOIN vacante v ON v.id_vacante = p.id_vacante LEFT JOIN sede s ON s.id_sede = v.id_sede JOIN aspirante a ON a.id_aspirante = p.id_aspirante';
++
++  if (sede) { params.push(sede.id); where.push(`v.id_sede = $${params.length}`); }
++
++  const detectado = detectarEstadoPostulacion(q);
++  const estados = detectado ? detectado.estados : null;
++  if (estados) { params.push(estados); where.push(`UPPER(TRIM(p.estado)) = ANY($${params.length}::text[])`); }
++
++  const esNuevas = /nueva|nuevo|reciente|ultima|ultimo/.test(q);
++  const tiempoEfectivo = tiempo || (esNuevas ? 'semana' : null);
++  const rangoSql = tiempoEfectivo ? rangoPasado('p.fecha_postulacion', tiempoEfectivo) : null;
++  if (rangoSql) where.push(rangoSql);
++
++  const filtro = where.length ? `WHERE ${where.join(' AND ')}` : '';
++  const sufijoSede = sede ? ` en ${sede.nombre}` : '';
++  const sufijoTiempo = rangoSql ? ` ${TEXTO_TIEMPO_PASADO[tiempoEfectivo]}` : '';
++
++  const total = (await db.query(`SELECT COUNT(*)::int AS n FROM postulacion p ${join} ${filtro}`, params)).rows[0].n;
++
++  let texto;
++  if (estados || rangoSql) {
++    const adjetivo = estados ? detectado.etiqueta : 'nuevas';
++    texto = total === 0
++      ? `No hay postulaciones ${adjetivo}${sufijoSede}${sufijoTiempo}.`
++      : `Hay ${plural(total, 'postulación', 'postulaciones')} ${adjetivo}${sufijoSede}${sufijoTiempo}.`;
++  } else {
++    const filas = (await db.query(
++      `SELECT p.estado, COUNT(*)::int AS n FROM postulacion p ${join} ${filtro} GROUP BY p.estado ORDER BY n DESC`,
++      params
++    )).rows;
++    texto = total === 0
++      ? `Todavía no hay postulaciones${sufijoSede}.`
++      : `Hay ${plural(total, 'postulación', 'postulaciones')}${sufijoSede} en total:\n` +
++        filas.map((f) => `• ${etiquetaEstado(f.estado)}: ${f.n}`).join('\n');
++  }
++
++  if (total > 0 && quiereLista(q)) {
++    const lista = (await db.query(
++      `SELECT a.nombre_completo, COALESCE(NULLIF(v.nombre_cargo, ''), v.titulo) AS cargo,
++              s.nombre_sede, p.estado, p.fecha_postulacion
++         FROM postulacion p ${join} ${filtro}
++        ORDER BY p.fecha_postulacion DESC, p.id_postulacion DESC
++        LIMIT ${MAX_LISTA}`,
++      params
++    )).rows;
++    texto += `\n\nLas más recientes:\n` + lista.map((f) =>
++      `• ${f.nombre_completo} — ${f.cargo}${f.nombre_sede ? ` (${f.nombre_sede})` : ''} · ${etiquetaEstado(f.estado)}`
++    ).join('\n');
++  }
++
++  return {
++    respuesta: texto,
++    enlaces: enlacesPara(rol, 'postulantes', 'hojas'),
++    sugerencias: ['¿Cuántas están en revisión?', 'Postulaciones de esta semana', '¿Cómo funciona el proceso?'],
++  };
++}
++
++async function hEntrevistas({ db, q, sede, tiempo, rol, usuarioId }) {
++  const params = [];
++  const where = [];
++  const from = `
++    FROM entrevista e
++    LEFT JOIN aspirantes_seleccionados sel ON sel.id_seleccionado = e.id_seleccionado
++    LEFT JOIN postulacion p ON p.id_postulacion = COALESCE(e.id_postulacion, sel.id_postulacion)
++    LEFT JOIN aspirante a ON a.id_aspirante = p.id_aspirante
++    LEFT JOIN vacante v ON v.id_vacante = p.id_vacante
++    LEFT JOIN sede s ON s.id_sede = v.id_sede`;
++
++  const realizadas = /realizada|hechas|ya se hicieron|terminada|pasadas|anteriores/.test(q);
++  const canceladas = /cancelada/.test(q);
++
++  if (sede) { params.push(sede.id); where.push(`v.id_sede = $${params.length}`); }
++  const mias = rol === 'Gerente' && quiereMios(q);
++  if (mias) { params.push(usuarioId); where.push(`e.id_gerente = $${params.length}`); }
++
++  if (realizadas) {
++    where.push(`UPPER(TRIM(e.estado)) = 'REALIZADA'`);
++    const r = tiempo ? rangoPasado('e.fecha_entrevista::date', tiempo) : null;
++    if (r) where.push(r);
++  } else if (canceladas) {
++    where.push(`UPPER(TRIM(e.estado)) IN ('CANCELADA','CANCELADO')`);
++  } else {
++    where.push(`UPPER(TRIM(e.estado)) = 'PROGRAMADA'`);
++    const r = rangoFuturo('e.fecha_entrevista', tiempo);
++    // Sin tiempo: solo las que aún no han pasado. Con "hoy": todas las de hoy (incluso las de la mañana).
++    where.push(r || `e.fecha_entrevista >= ${AHORA}`);
++  }
++
++  const filtro = `WHERE ${where.join(' AND ')}`;
++  const total = (await db.query(`SELECT COUNT(*)::int AS n ${from} ${filtro}`, params)).rows[0].n;
++
++  const tipo = realizadas ? 'realizadas' : canceladas ? 'canceladas' : 'programadas';
++  const cuando = tiempo ? ` ${realizadas ? (TEXTO_TIEMPO_PASADO[tiempo] || '') : (TEXTO_TIEMPO[tiempo] || '')}` : '';
++  const quienes = mias ? ' tuyas' : '';
++  const sufijoSede = sede ? ` en ${sede.nombre}` : '';
++
++  const singular = { programadas: 'programada', realizadas: 'realizada', canceladas: 'cancelada' }[tipo];
++  let texto = total === 0
++    ? `No hay entrevistas ${tipo}${quienes}${sufijoSede}${cuando}.`
++    : `Hay ${plural(total, `entrevista ${singular}`, `entrevistas ${tipo}`)}${quienes}${sufijoSede}${cuando}.`;
++
++  if (total > 0 && (tiempo || quiereLista(q) || total <= MAX_LISTA)) {
++    const lista = (await db.query(
++      `SELECT e.fecha_entrevista, e.modalidad, a.nombre_completo,
++              COALESCE(NULLIF(v.nombre_cargo, ''), v.titulo) AS cargo, s.nombre_sede
++       ${from} ${filtro}
++       ORDER BY e.fecha_entrevista ${realizadas ? 'DESC' : 'ASC'}
++       LIMIT ${MAX_LISTA}`,
++      params
++    )).rows;
++    texto += '\n\n' + lista.map((f) =>
++      `• ${formatoFechaHora(f.fecha_entrevista)} — ${f.nombre_completo || 'Candidato'}${f.cargo ? `, ${f.cargo}` : ''}${f.nombre_sede ? ` (${f.nombre_sede})` : ''} · ${f.modalidad}`
++    ).join('\n');
++    if (total > lista.length) texto += `\n… y ${total - lista.length} más.`;
++  }
++
++  return {
++    respuesta: texto,
++    enlaces: enlacesPara(rol, 'agenda', 'evaluar'),
++    sugerencias: ['¿Qué entrevistas hay mañana?', '¿Qué entrevistas hay esta semana?', '¿Qué tengo pendiente?'],
++  };
++}
++
++async function hExamenes({ db, q, sede, tiempo, rol }) {
++  const params = [];
++  const where = [];
++  const from = `
++    FROM examen_programado ex
++    JOIN postulacion p ON p.id_postulacion = ex.id_postulacion
++    JOIN aspirante a ON a.id_aspirante = p.id_aspirante
++    JOIN vacante v ON v.id_vacante = p.id_vacante
++    LEFT JOIN sede s ON s.id_sede = v.id_sede`;
++  if (sede) { params.push(sede.id); where.push(`v.id_sede = $${params.length}`); }
++  const y = where.length ? `${where.join(' AND ')} AND` : '';
++
++  const cuenta = async (cond) => (await db.query(`SELECT COUNT(*)::int AS n ${from} WHERE ${y} ${cond}`, params)).rows[0].n;
++
++  const r = rangoFuturo('ex.fecha', tiempo);
++  const porVerificar = await cuenta(`UPPER(TRIM(ex.estado)) = 'EN_REVISION'`);
++  const proximos = await cuenta(`UPPER(TRIM(ex.estado)) = 'PROGRAMADO' AND ${r || `ex.fecha >= ${HOY}`}`);
++  const sinDocs = await cuenta(`UPPER(TRIM(ex.estado)) = 'PROGRAMADO' AND ex.fecha < ${HOY}`);
++  const sufijoSede = sede ? ` en ${sede.nombre}` : '';
++  const cuando = tiempo ? ` ${TEXTO_TIEMPO[tiempo]}` : '';
++
++  let texto;
++  let listaSql = null;
++  if (/verificar|verificacion|revision|revisar|resultado|por revisar/.test(q)) {
++    texto = porVerificar === 0
++      ? `No hay exámenes por verificar${sufijoSede}.`
++      : `Hay ${plural(porVerificar, 'examen por verificar', 'exámenes por verificar')}${sufijoSede}: ${porVerificar === 1 ? 'ya tiene' : 'ya tienen'} documentos cargados y ${porVerificar === 1 ? 'espera' : 'esperan'} la verificación de RRHH.`;
++    listaSql = `UPPER(TRIM(ex.estado)) = 'EN_REVISION'`;
++  } else if (/aprobad|rechazad/.test(q)) {
++    const res = /rechazad/.test(q) ? 'RECHAZADO' : 'APROBADO';
++    const n = await cuenta(`ex.resultado = '${res}'`);
++    texto = `Hay ${plural(n, `examen ${res === 'APROBADO' ? 'aprobado' : 'rechazado'}`, `exámenes ${res === 'APROBADO' ? 'aprobados' : 'rechazados'}`)}${sufijoSede}.`;
++  } else if (/sin documento|faltan|no han (cargado|entregado)|atrasad|vencid/.test(q)) {
++    texto = sinDocs === 0
++      ? `No hay exámenes atrasados${sufijoSede}.`
++      : `${sinDocs === 1 ? '1 examen ya pasó su fecha' : `${sinDocs} exámenes ya pasaron su fecha`}${sufijoSede} y todavía no ${sinDocs === 1 ? 'tiene' : 'tienen'} documentos cargados.`;
++    listaSql = `UPPER(TRIM(ex.estado)) = 'PROGRAMADO' AND ex.fecha < ${HOY}`;
++  } else if (tiempo || /programad|agendad|proximo|cuando/.test(q)) {
++    texto = proximos === 0
++      ? `No hay exámenes programados${sufijoSede}${cuando}.`
++      : `Hay ${plural(proximos, 'examen programado', 'exámenes programados')}${sufijoSede}${cuando}.`;
++    listaSql = `UPPER(TRIM(ex.estado)) = 'PROGRAMADO' AND ${r || `ex.fecha >= ${HOY}`}`;
++  } else {
++    texto = `Exámenes${sufijoSede}:\n• Programados próximos: ${proximos}\n• Por verificar (documentos cargados): ${porVerificar}\n• Con fecha vencida sin documentos: ${sinDocs}`;
++  }
++
++  if (listaSql) {
++    const lista = (await db.query(
++      `SELECT ex.fecha, ex.hora, ex.lugar, a.nombre_completo
++       ${from} WHERE ${y} ${listaSql} ORDER BY ex.fecha ASC, ex.hora ASC LIMIT ${MAX_LISTA}`,
++      params
++    )).rows;
++    if (lista.length) {
++      texto += '\n\n' + lista.map((f) =>
++        `• ${formatoFecha(f.fecha)} ${String(f.hora || '').slice(0, 5)} — ${f.nombre_completo}${f.lugar ? ` · ${f.lugar}` : ''}`
++      ).join('\n');
++    }
++  }
++
++  return {
++    respuesta: texto,
++    enlaces: enlacesPara(rol, 'examenes'),
++    sugerencias: ['¿Qué exámenes hay por verificar?', '¿Qué exámenes están programados esta semana?', '¿Qué tengo pendiente?'],
++  };
++}
++
++async function hContratos({ db, q, sede, tiempo, rol }) {
++  const params = [];
++  let filtroSede = '';
++  if (sede) { params.push(sede.id); filtroSede = `AND v.id_sede = $${params.length}`; }
++  const sufijoSede = sede ? ` en ${sede.nombre}` : '';
++
++  const fila = (await db.query(
++    `SELECT
++       (SELECT COUNT(*)::int FROM postulacion p JOIN vacante v ON v.id_vacante = p.id_vacante
++         WHERE UPPER(TRIM(p.estado)) IN ('PENDIENTE_CONTRATO','FIRMA_CONTRATO_AGENDADA')
++           AND NOT EXISTS (SELECT 1 FROM contrato c WHERE c.id_postulacion = p.id_postulacion) ${filtroSede}) AS pendientes,
++       (SELECT COUNT(*)::int FROM contrato c JOIN postulacion p ON p.id_postulacion = c.id_postulacion
++         JOIN vacante v ON v.id_vacante = p.id_vacante WHERE 1 = 1 ${filtroSede}) AS registrados,
++       (SELECT COUNT(*)::int FROM contrato c JOIN postulacion p ON p.id_postulacion = c.id_postulacion
++         JOIN vacante v ON v.id_vacante = p.id_vacante
++         WHERE c.fecha_firma_programada >= ${HOY} ${filtroSede}) AS firmas`,
++    params
++  )).rows[0];
++
++  let texto;
++  if (/firma|firmar|agendad|programad/.test(q) || tiempo) {
++    const r = rangoFuturo('c.fecha_firma_programada', tiempo);
++    const n = r
++      ? (await db.query(
++          `SELECT COUNT(*)::int AS n FROM contrato c JOIN postulacion p ON p.id_postulacion = c.id_postulacion
++             JOIN vacante v ON v.id_vacante = p.id_vacante WHERE ${r} ${filtroSede}`, params)).rows[0].n
++      : fila.firmas;
++    const cuando = tiempo ? ` ${TEXTO_TIEMPO[tiempo]}` : ' próximas';
++    texto = n === 0
++      ? `No hay firmas de contrato programadas${sufijoSede}${tiempo ? cuando : ''}.`
++      : `Hay ${plural(n, 'firma de contrato programada', 'firmas de contrato programadas')}${sufijoSede}${cuando}.`;
++  } else if (/pendiente|falta|por generar|por hacer/.test(q)) {
++    texto = fila.pendientes === 0
++      ? `No hay contratos pendientes por generar${sufijoSede}.`
++      : `Hay ${plural(fila.pendientes, 'candidato listo para contrato', 'candidatos listos para contrato')}${sufijoSede} que aún no tiene contrato generado.`;
++  } else {
++    texto = `Contratos${sufijoSede}:\n• Pendientes por generar: ${fila.pendientes}\n• Contratos registrados: ${fila.registrados}\n• Firmas programadas próximas: ${fila.firmas}`;
++  }
++
++  return {
++    respuesta: texto,
++    enlaces: enlacesPara(rol, 'contratos'),
++    sugerencias: ['¿Qué firmas hay esta semana?', '¿Qué contratos están pendientes?', '¿Qué tengo pendiente?'],
++  };
++}
++
++async function hVacantes({ db, sede, rol }) {
++  const filas = (await db.query(
++    `SELECT COALESCE(s.nombre_sede, 'Sin sede') AS sede, COUNT(*)::int AS n
++       FROM vacante v LEFT JOIN sede s ON s.id_sede = v.id_sede
++      WHERE UPPER(TRIM(v.estado)) = 'ABIERTA' ${sede ? 'AND v.id_sede = $1' : ''}
++      GROUP BY 1 ORDER BY n DESC, 1`,
++    sede ? [sede.id] : []
++  )).rows;
++  const total = filas.reduce((s, f) => s + f.n, 0);
++  const texto = total === 0
++    ? `No hay vacantes abiertas${sede ? ` en ${sede.nombre}` : ''}.`
++    : `Hay ${plural(total, 'vacante abierta', 'vacantes abiertas')}${sede ? ` en ${sede.nombre}` : ''}:\n` +
++      filas.map((f) => `• ${f.sede}: ${f.n}`).join('\n');
++  return { respuesta: texto, enlaces: enlacesPara(rol, 'cargos'), sugerencias: ['¿Cuántas postulaciones hay?', '¿Qué sedes hay?'] };
++}
++
++async function hSedes({ db, rol }) {
++  const filas = (await db.query(
++    `SELECT s.nombre_sede, COUNT(v.id_vacante) FILTER (WHERE UPPER(TRIM(v.estado)) = 'ABIERTA')::int AS abiertas
++       FROM sede s LEFT JOIN vacante v ON v.id_sede = s.id_sede
++      WHERE s.activa GROUP BY s.nombre_sede ORDER BY s.nombre_sede`
++  )).rows;
++  const texto = filas.length
++    ? `Sedes activas:\n` + filas.map((f) => `• ${f.nombre_sede}: ${plural(f.abiertas, 'vacante abierta', 'vacantes abiertas')}`).join('\n') +
++      '\n\nPuedes preguntarme por una sede, por ejemplo: «postulaciones en Tunja».'
++    : 'No hay sedes activas registradas.';
++  return { respuesta: texto, enlaces: enlacesPara(rol, 'cargos'), sugerencias: ['¿Cuántas vacantes hay abiertas?'] };
++}
++
++async function hPendientes({ db, rol, usuarioId }) {
++  const fila = (await db.query(
++    `SELECT
++       (SELECT COUNT(*)::int FROM postulacion WHERE UPPER(TRIM(estado)) = 'EN_REVISION') AS revision,
++       (SELECT COUNT(*)::int FROM entrevista WHERE UPPER(TRIM(estado)) = 'PROGRAMADA'
++          AND fecha_entrevista::date = ${HOY}) AS entrevistas_hoy,
++       (SELECT COUNT(*)::int FROM entrevista WHERE UPPER(TRIM(estado)) = 'PROGRAMADA'
++          AND fecha_entrevista >= ${AHORA}) AS entrevistas_proximas,
++       (SELECT COUNT(*)::int FROM examen_programado WHERE UPPER(TRIM(estado)) = 'EN_REVISION') AS examenes_verificar,
++       (SELECT COUNT(*)::int FROM examen_programado WHERE UPPER(TRIM(estado)) = 'PROGRAMADO' AND fecha >= ${HOY}) AS examenes_proximos,
++       (SELECT COUNT(*)::int FROM postulacion p WHERE UPPER(TRIM(p.estado)) IN ('PENDIENTE_CONTRATO','FIRMA_CONTRATO_AGENDADA')
++          AND NOT EXISTS (SELECT 1 FROM contrato c WHERE c.id_postulacion = p.id_postulacion)) AS contratos_pendientes,
++       (SELECT COUNT(*)::int FROM entrevista WHERE UPPER(TRIM(estado)) = 'PROGRAMADA'
++          AND fecha_entrevista >= ${AHORA} AND id_gerente = $1) AS mis_entrevistas`,
++    [usuarioId || null]
++  )).rows[0];
++
++  const lineas = [];
++  if (rol === 'Gerente') {
++    lineas.push(`• Entrevistas hoy: ${fila.entrevistas_hoy}`);
++    lineas.push(`• Entrevistas programadas por delante: ${fila.entrevistas_proximas} (${fila.mis_entrevistas} asignadas a ti)`);
++    lineas.push(`• Candidatos listos para contrato: ${fila.contratos_pendientes}`);
++  } else {
++    lineas.push(`• Hojas de vida en revisión: ${fila.revision}`);
++    lineas.push(`• Exámenes por verificar: ${fila.examenes_verificar}`);
++    lineas.push(`• Exámenes programados próximos: ${fila.examenes_proximos}`);
++    lineas.push(`• Entrevistas hoy: ${fila.entrevistas_hoy}`);
++    lineas.push(`• Candidatos listos para contrato: ${fila.contratos_pendientes}`);
++  }
++  const hayAlgo = Object.values(fila).some((v) => v > 0);
++  return {
++    respuesta: hayAlgo ? `Esto es lo que tienes en este momento:\n${lineas.join('\n')}` : 'No tienes tareas pendientes en este momento. 🎉',
++    enlaces: rol === 'Gerente' ? enlacesPara(rol, 'evaluar', 'contratos') : enlacesPara(rol, 'hojas', 'examenes', 'contratos'),
++    sugerencias: rol === 'Gerente'
++      ? ['¿Qué entrevistas tengo hoy?', '¿Qué contratos están pendientes?']
++      : ['¿Cuántas postulaciones están en revisión?', '¿Qué exámenes hay por verificar?'],
++  };
++}
++
++const PALABRAS_NO_NOMBRE = new Set([
++  'postulacion', 'postulaciones', 'postulante', 'postulantes', 'aspirante', 'aspirantes', 'candidato', 'candidatos',
++  'entrevista', 'entrevistas', 'examen', 'examenes', 'contrato', 'contratos', 'vacante', 'vacantes', 'sede', 'sedes',
++  'cargo', 'cargos', 'proceso', 'procesos', 'sistema', 'todo', 'todos', 'hoy', 'manana', 'semana', 'mes', 'pendiente',
++  'pendientes', 'revision', 'sidovi', 'tengo', 'hay', 'cuantas', 'cuantos',
++]);
++const STOP = new Set(['de', 'del', 'la', 'el', 'los', 'las', 'al', 'a', 'un', 'una', 'que', 'como', 'va', 'esta', 'mi']);
++
++function extraerNombre(q) {
++  const m = q.match(/(?:estado de|como va|como esta|buscar|busca|buscame|informacion de|datos de|donde esta|en que va)\s+(.{3,60})$/);
++  if (!m) return null;
++  const tokens = m[1].split(' ').filter((t) => t.length >= 2 && !STOP.has(t));
++  if (!tokens.length || tokens.some((t) => PALABRAS_NO_NOMBRE.has(t))) return null;
++  return tokens.slice(0, 4);
++}
++
++async function hCandidato({ db, tokens, rol }) {
++  const params = [];
++  const cond = tokens.map((t) => {
++    params.push(`%${t}%`);
++    return `translate(lower(a.nombre_completo), 'áéíóúüñ', 'aeiouun') LIKE $${params.length}`;
++  });
++  const filas = (await db.query(
++    `SELECT a.nombre_completo, COALESCE(NULLIF(v.nombre_cargo, ''), v.titulo) AS cargo, s.nombre_sede,
++            p.estado, p.fecha_postulacion
++       FROM postulacion p
++       JOIN aspirante a ON a.id_aspirante = p.id_aspirante
++       JOIN vacante v ON v.id_vacante = p.id_vacante
++       LEFT JOIN sede s ON s.id_sede = v.id_sede
++      WHERE ${cond.join(' AND ')}
++      ORDER BY p.fecha_postulacion DESC, p.id_postulacion DESC
++      LIMIT ${MAX_LISTA}`,
++    params
++  )).rows;
++  const buscado = tokens.join(' ');
++  if (!filas.length) {
++    return { respuesta: `No encontré postulaciones de «${buscado}». Prueba con el nombre y el apellido, tal como está registrado.`, enlaces: enlacesPara(rol, 'postulantes'), sugerencias: sugerenciasPara(rol) };
++  }
++  return {
++    respuesta: `Encontré ${plural(filas.length, 'postulación', 'postulaciones')} para «${buscado}»:\n` +
++      filas.map((f) => `• ${f.nombre_completo} — ${f.cargo || 'Sin cargo'}${f.nombre_sede ? ` (${f.nombre_sede})` : ''} · ${etiquetaEstado(f.estado)} · postulado el ${formatoFecha(f.fecha_postulacion)}`).join('\n'),
++    enlaces: enlacesPara(rol, 'postulantes'),
++    sugerencias: sugerenciasPara(rol),
++  };
++}
++
++/* ------------------------------ punto de entrada ------------------------ */
++
++const SALUDO = /^(hola|buenas|buenos dias|buenas tardes|buenas noches|hey|que mas|saludos)\b/;
++
++async function responder(db, { pregunta, rol, usuarioId, nombre }, opciones = {}) {
++  const q = normalizar(pregunta);
++  const base = (respuesta, extra = {}) => ({ respuesta, enlaces: [], sugerencias: sugerenciasPara(rol), ...extra });
++
++  if (!q) return base('Escribe tu pregunta y te ayudo.');
++  if (SALUDO.test(q) && q.split(' ').length <= 3) {
++    const primerNombre = String(nombre || '').trim().split(/\s+/)[0];
++    return base(`¡Hola${primerNombre ? `, ${primerNombre}` : ''}! Soy el asistente de SIDOVI. Puedo contarte cómo van las postulaciones, entrevistas, exámenes y contratos. ¿Qué necesitas?`);
++  }
++
++  // Sede mencionada (se lee de la base para no depender de una lista fija).
++  const sedes = (await db.query('SELECT id_sede, nombre_sede FROM sede WHERE activa')).rows;
++  const sedeMencionada = sedes
++    .map((s) => ({ id: s.id_sede, nombre: s.nombre_sede, n: normalizar(s.nombre_sede) }))
++    .find((s) => new RegExp(`\\b${s.n}\\b`).test(q)) || null;
++
++  const ctx = { db, q, sede: sedeMencionada, tiempo: detectarTiempo(q), rol, usuarioId };
++
++  // 1) Buscar a una persona por nombre.
++  const tokens = extraerNombre(q);
++  if (tokens && !sedeMencionada) return hCandidato({ ...ctx, tokens });
++
++  // 2) Preguntas "cómo funciona / qué significa".
++  const tema = detectarTema(q);
++  const esConceptual = /(como funciona|que significa|significado|que quiere decir|para que sirve|paso a paso|flujo|etapas|que puedes hacer|ayuda|como te uso|como (creo|cambio|descargo|genero|programo|agendo)|(crear|agregar|nuevo|editar|desactivar|activar|modificar).*(cargo|vacante))/.test(q);
++  if (esConceptual || !tema) {
++    const kb = CONOCIMIENTO.find((k) => k.patron.test(q));
++    if (kb) return { respuesta: kb.respuesta, enlaces: enlacesPara(rol, ...kb.enlaces), sugerencias: sugerenciasPara(rol) };
++  }
++
++  // 3) Consultas a la base de datos.
++  switch (tema) {
++    case 'postulaciones': return hPostulaciones(ctx);
++    case 'entrevistas': return hEntrevistas(ctx);
++    case 'examenes': return hExamenes(ctx);
++    case 'contratos': return hContratos(ctx);
++    case 'vacantes': return hVacantes(ctx);
++    case 'sedes': return hSedes(ctx);
++    case 'pendientes':
++    case 'procesos': return hPendientes(ctx);
++    default: break;
++  }
++
++  // 4) Sin coincidencia: gancho para un modelo de IA (paso siguiente) o mensaje de ayuda.
++  if (typeof opciones.fallback === 'function') {
++    const r = await opciones.fallback({ pregunta, rol });
++    if (r) return typeof r === 'string' ? base(r) : { ...base(''), ...r };
++  }
++  return base('No estoy seguro de haber entendido. Puedo ayudarte con postulaciones, entrevistas, exámenes, contratos, vacantes y sedes. Prueba con alguna de estas preguntas:');
++}
++
++module.exports = { responder, normalizar, detectarTema, detectarTiempo, detectarEstadoPostulacion, extraerNombre, etiquetaEstado };
+diff --git a/tests/jest/sidovi-ai.test.js b/tests/jest/sidovi-ai.test.js
+new file mode 100644
+index 0000000..d2a8ef8
+--- /dev/null
++++ b/tests/jest/sidovi-ai.test.js
+@@ -0,0 +1,144 @@
++const {
++  responder,
++  normalizar,
++  detectarTema,
++  detectarTiempo,
++  detectarEstadoPostulacion,
++  extraerNombre
++} = require('../../server/sidovi-ai');
++
++/** Base de datos falsa: registra las consultas y devuelve datos fijos. */
++function crearDbFalsa() {
++  const consultas = [];
++  return {
++    consultas,
++    query: async (sql, params = []) => {
++      consultas.push({ sql, params });
++      if (/FROM sede WHERE activa/.test(sql)) {
++        return { rows: [{ id_sede: 1, nombre_sede: 'Tunja' }, { id_sede: 2, nombre_sede: 'Bogotá' }] };
++      }
++      if (/entrevistas_hoy/.test(sql)) {
++        return { rows: [{ revision: 9, entrevistas_hoy: 1, entrevistas_proximas: 3, examenes_verificar: 1, examenes_proximos: 1, contratos_pendientes: 0, mis_entrevistas: 2 }] };
++      }
++      if (/GROUP BY p\.estado/.test(sql)) {
++        return { rows: [{ estado: 'EN_REVISION', n: 9 }, { estado: 'CONTRATADO', n: 2 }] };
++      }
++      if (/COUNT\(\*\)::int AS n/.test(sql)) return { rows: [{ n: 9 }] };
++      return { rows: [] };
++    }
++  };
++}
++
++describe('SIDOVI AI - interpretación de preguntas', () => {
++  test('normaliza tildes, signos y mayúsculas', () => {
++    expect(normalizar('¿Cuántas POSTULACIONES hay?')).toBe('cuantas postulaciones hay');
++  });
++
++  test('el tema específico gana sobre el genérico (antes ganaba el primer if)', () => {
++    expect(detectarTema(normalizar('¿Cuántas postulaciones están en revisión?'))).toBe('postulaciones');
++    expect(detectarTema(normalizar('exámenes pendientes de postulaciones'))).toBe('examenes');
++    expect(detectarTema(normalizar('¿Qué entrevistas tengo hoy?'))).toBe('entrevistas');
++    expect(detectarTema(normalizar('¿Qué tengo pendiente?'))).toBe('pendientes');
++  });
++
++  test('"postulantes" y "candidatos" se reconocen como postulaciones', () => {
++    expect(detectarTema(normalizar('cuántos postulantes hay'))).toBe('postulaciones');
++    expect(detectarTema(normalizar('lista de candidatos'))).toBe('postulaciones');
++  });
++
++  test('no confunde palabras que solo contienen la clave ("confirmar" no es "firma")', () => {
++    expect(detectarTema(normalizar('necesito confirmar algo'))).toBeNull();
++  });
++
++  test('detecta el tiempo', () => {
++    expect(detectarTiempo('entrevistas hoy')).toBe('hoy');
++    expect(detectarTiempo('entrevistas manana')).toBe('manana');
++    expect(detectarTiempo('entrevistas esta semana')).toBe('semana');
++    expect(detectarTiempo('entrevistas')).toBeNull();
++  });
++
++  test('detecta el estado de la postulación', () => {
++    expect(detectarEstadoPostulacion('postulaciones en revision').estados).toEqual(['EN_REVISION']);
++    expect(detectarEstadoPostulacion('postulaciones rechazadas').estados).toEqual(['RECHAZADO_RRHH', 'RECHAZADO']);
++    expect(detectarEstadoPostulacion('cuantas postulaciones hay')).toBeNull();
++  });
++
++  test('extrae el nombre de un candidato y descarta temas', () => {
++    expect(extraerNombre('estado de juan perez')).toEqual(['juan', 'perez']);
++    expect(extraerNombre('como va rosa florez')).toEqual(['rosa', 'florez']);
++    expect(extraerNombre('estado de las postulaciones')).toBeNull();
++    expect(extraerNombre('como va el proceso')).toBeNull();
++  });
++});
++
++describe('SIDOVI AI - respuestas', () => {
++  test('"en revisión" filtra por EN_REVISION (no devuelve las de los últimos 7 días)', async () => {
++    const db = crearDbFalsa();
++    const r = await responder(db, { pregunta: '¿Cuántas postulaciones están en revisión?', rol: 'RRHH' });
++    const consulta = db.consultas.find((c) => /FROM postulacion p/.test(c.sql));
++    expect(consulta.params).toContainEqual(['EN_REVISION']);
++    expect(consulta.sql).not.toMatch(/fecha_postulacion >=/);
++    expect(r.respuesta).toMatch(/9 postulaciones en revisión/);
++  });
++
++  test('filtra por la sede mencionada usando parámetros', async () => {
++    const db = crearDbFalsa();
++    await responder(db, { pregunta: 'postulaciones en Tunja', rol: 'RRHH' });
++    const consulta = db.consultas.find((c) => /FROM postulacion p/.test(c.sql));
++    expect(consulta.sql).toMatch(/v\.id_sede = \$1/);
++    expect(consulta.params[0]).toBe(1);
++  });
++
++  test('nunca mete texto del usuario dentro del SQL (inyección)', async () => {
++    const db = crearDbFalsa();
++    await responder(db, { pregunta: "estado de x'; DROP TABLE postulacion;--", rol: 'RRHH' });
++    await responder(db, { pregunta: "estado de maria'; DROP TABLE aspirante;--", rol: 'Gerente' });
++    db.consultas.forEach((c) => expect(c.sql).not.toMatch(/DROP/i));
++  });
++
++  test('el enlace sugerido depende del rol', async () => {
++    const rrhh = await responder(crearDbFalsa(), { pregunta: 'entrevistas hoy', rol: 'RRHH' });
++    const gerente = await responder(crearDbFalsa(), { pregunta: 'entrevistas hoy', rol: 'Gerente' });
++    expect(rrhh.enlaces.map((e) => e.url)).toContain('agenda.html');
++    expect(rrhh.enlaces.map((e) => e.url)).not.toContain('evaluar.html');
++    expect(gerente.enlaces.map((e) => e.url)).toContain('evaluar.html');
++    expect(gerente.enlaces.map((e) => e.url)).not.toContain('agenda.html');
++  });
++
++  test('saluda con el primer nombre y no consulta la base', async () => {
++    const db = crearDbFalsa();
++    const r = await responder(db, { pregunta: 'hola', rol: 'RRHH', nombre: 'Laura Gómez' });
++    expect(r.respuesta).toMatch(/Hola, Laura/);
++    expect(db.consultas).toHaveLength(0);
++  });
++
++  test('"hola, ¿qué tengo pendiente?" es una pregunta, no solo un saludo', async () => {
++    const r = await responder(crearDbFalsa(), { pregunta: 'hola, ¿qué tengo pendiente?', rol: 'Gerente', usuarioId: 1 });
++    expect(r.respuesta).not.toMatch(/Soy el asistente/);
++  });
++
++  test('responde preguntas sobre el funcionamiento sin consultar datos', async () => {
++    const db = crearDbFalsa();
++    const r = await responder(db, { pregunta: '¿Cómo funciona el proceso?', rol: 'RRHH' });
++    expect(r.respuesta).toMatch(/Se postula a una vacante/);
++    expect(db.consultas.filter((c) => /FROM postulacion/.test(c.sql))).toHaveLength(0);
++  });
++
++  test('pregunta desconocida: da ayuda y sugerencias; usa el respaldo (IA) si existe', async () => {
++    const sin = await responder(crearDbFalsa(), { pregunta: 'cuéntame un chiste', rol: 'RRHH' });
++    expect(sin.respuesta).toMatch(/No estoy seguro/);
++    expect(sin.sugerencias.length).toBeGreaterThan(0);
++
++    const fallback = jest.fn().mockResolvedValue('respuesta del modelo');
++    const con = await responder(crearDbFalsa(), { pregunta: 'cuéntame un chiste', rol: 'RRHH' }, { fallback });
++    expect(fallback).toHaveBeenCalled();
++    expect(con.respuesta).toBe('respuesta del modelo');
++  });
++
++  test('devuelve siempre respuesta, enlaces y sugerencias', async () => {
++    const r = await responder(crearDbFalsa(), { pregunta: '¿Cuántas postulaciones hay?', rol: 'RRHH' });
++    expect(typeof r.respuesta).toBe('string');
++    expect(Array.isArray(r.enlaces)).toBe(true);
++    expect(Array.isArray(r.sugerencias)).toBe(true);
++  });
++});
+-- 
+2.43.0
+
