@@ -57,7 +57,7 @@
             <div class="form-row">
               <div class="field">
                 <label for="nombreCargo">Nombre del cargo <span class="required">*</span></label>
-                <input id="nombreCargo" type="text" maxlength="100" required placeholder="Ej. Guarda de seguridad" />
+                <select id="nombreCargo" required><option value="">Selecciona un cargo</option></select>
               </div>
               <div class="field">
                 <label for="sedeCargo">Sede <span class="required">*</span></label>
@@ -67,7 +67,7 @@
             <div class="form-row">
               <div class="field">
                 <label for="turnosCargo">Turnos</label>
-                <input id="turnosCargo" type="text" maxlength="120" placeholder="Ej. Diurno, nocturno, rotativo" />
+                <select id="turnosCargo"><option value="">Selecciona un turno</option><option value="Diurno">Diurno</option><option value="Nocturno">Nocturno</option><option value="Rotativo">Rotativo</option></select>
               </div>
               <div class="field">
                 <label for="descripcionCargo">Descripción</label>
