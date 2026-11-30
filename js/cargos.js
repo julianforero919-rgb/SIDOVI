@@ -8,13 +8,18 @@ const turnos = document.getElementById('turnosCargo');
 const descripcion = document.getElementById('descripcionCargo');
 const guardar = document.getElementById('guardarCargo');
 const cancelar = document.getElementById('cancelarEdicion');
+
 let cargos = [];
+let descripcionEditada = false;
 
 const esc = (value = '') => {
   const div = document.createElement('div');
-  div.textContent = value;
+  div.textContent = value ?? '';
   return div.innerHTML;
 };
+
+const normalizar = (value = '') => String(value).trim().toLowerCase()
+  .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
 function showAlert(message, type = 'error') {
   alertBox.textContent = message;
@@ -25,6 +30,8 @@ function showAlert(message, type = 'error') {
 function resetForm() {
   form.reset();
   cargoId.value = '';
+  descripcionEditada = false;
+  turnos.querySelectorAll('option[data-legacy="true"]').forEach((option) => option.remove());
   guardar.textContent = 'Crear cargo';
   cancelar.hidden = true;
 }
@@ -40,6 +47,38 @@ async function cargarSedes() {
   const sedes = await api('/api/sedes');
   sede.innerHTML = '<option value="">Selecciona una sede</option>';
   sedes.forEach((item) => sede.add(new Option(item.nombre_sede, item.id_sede)));
+}
+
+function cargarOpcionesCargos() {
+  const seleccionActual = nombre.value;
+  const lista = [...new Map(
+    cargos.filter((item) => item.nombre_cargo)
+      .map((item) => [normalizar(item.nombre_cargo), item.nombre_cargo])
+  ).values()].sort((a, b) => a.localeCompare(b, 'es'));
+
+  nombre.innerHTML = '<option value="">Selecciona un cargo</option>';
+  lista.forEach((cargo) => nombre.add(new Option(cargo, cargo)));
+  if (seleccionActual && lista.some((cargo) => normalizar(cargo) === normalizar(seleccionActual))) {
+    nombre.value = seleccionActual;
+  }
+}
+
+function buscarCargoSeleccionado() {
+  const coincidencias = cargos.filter(
+    (item) => normalizar(item.nombre_cargo) === normalizar(nombre.value)
+  );
+  return coincidencias.find((item) => String(item.id_sede) === String(sede.value))
+    || coincidencias.find((item) => item.descripcion_cargo)
+    || coincidencias[0];
+}
+
+function completarDescripcionCargo() {
+  if (!nombre.value) {
+    descripcion.value = '';
+    return;
+  }
+  const cargo = buscarCargoSeleccionado();
+  descripcion.value = cargo?.descripcion_cargo || '';
 }
 
 function pintarCargos() {
@@ -60,11 +99,26 @@ function pintarCargos() {
 async function cargarCargos() {
   try {
     cargos = await api('/api/cargos');
+    cargarOpcionesCargos();
     pintarCargos();
   } catch (error) {
     body.innerHTML = `<tr><td colspan="5">${esc(error.message)}</td></tr>`;
+    showAlert(error.message);
   }
 }
+
+nombre.addEventListener('change', () => {
+  descripcionEditada = false;
+  completarDescripcionCargo();
+});
+
+sede.addEventListener('change', () => {
+  if (nombre.value && !descripcionEditada) completarDescripcionCargo();
+});
+
+descripcion.addEventListener('input', () => {
+  descripcionEditada = true;
+});
 
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -72,13 +126,15 @@ form.addEventListener('submit', async (event) => {
   const payload = {
     nombreCargo: nombre.value.trim(),
     idSede: Number(sede.value),
-    turnos: turnos.value.trim(),
+    turnos: turnos.value,
     descripcionCargo: descripcion.value.trim()
   };
+
   if (!payload.nombreCargo || !payload.idSede) {
     showAlert('El nombre del cargo y la sede son obligatorios.');
     return;
   }
+
   try {
     guardar.disabled = true;
     await api(id ? `/api/cargos/${id}` : '/api/cargos', {
@@ -99,28 +155,44 @@ form.addEventListener('submit', async (event) => {
 body.addEventListener('click', async (event) => {
   const button = event.target.closest('button[data-action]');
   if (!button) return;
+
   const item = cargos.find((cargo) => String(cargo.id_cargo) === button.dataset.id);
   if (!item) return;
+
   if (button.dataset.action === 'edit') {
     cargoId.value = item.id_cargo;
     nombre.value = item.nombre_cargo || '';
     sede.value = item.id_sede || '';
-    turnos.value = item.turnos || '';
+
+    turnos.querySelectorAll('option[data-legacy="true"]').forEach((option) => option.remove());
+    const turnoActual = item.turnos || '';
+    if (turnoActual && ![...turnos.options].some((option) => option.value === turnoActual)) {
+      const opcionAnterior = new Option(turnoActual, turnoActual);
+      opcionAnterior.dataset.legacy = 'true';
+      turnos.add(opcionAnterior);
+    }
+    turnos.value = turnoActual;
     descripcion.value = item.descripcion_cargo || '';
+    descripcionEditada = false;
+
     guardar.textContent = 'Guardar cambios';
     cancelar.hidden = false;
     window.scrollTo({ top: 0, behavior: 'smooth' });
     return;
   }
+
   if (button.dataset.action === 'delete' && confirm(`¿Eliminar el cargo “${item.nombre_cargo}” de ${item.nombre_sede}?`)) {
     try {
       await api(`/api/cargos/${item.id_cargo}`, { method: 'DELETE' });
       showAlert('Cargo eliminado correctamente.', 'success');
       await cargarCargos();
-    } catch (error) { showAlert(error.message); }
+    } catch (error) {
+      showAlert(error.message);
+    }
   }
 });
 
 cancelar.addEventListener('click', resetForm);
 
-Promise.all([cargarSedes(), cargarCargos()]).catch((error) => showAlert(error.message));
+Promise.all([cargarSedes(), cargarCargos()])
+  .catch((error) => showAlert(error.message));
