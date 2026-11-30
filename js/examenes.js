@@ -14,8 +14,22 @@ const api = (url, options = {}) =>
     });
 
 
+// Corrige caracteres UTF-8 que llegan con codificación Windows-1252/Latin-1.
+function repararTexto(value = '') {
+    return String(value ?? '')
+        .replace(/ÃƒÂ¡/g, 'á').replace(/ÃƒÂ©/g, 'é').replace(/ÃƒÂ­/g, 'í')
+        .replace(/ÃƒÂ³/g, 'ó').replace(/ÃƒÂº/g, 'ú').replace(/ÃƒÂ±/g, 'ñ')
+        .replace(/Ã¡/g, 'á').replace(/Ã©/g, 'é').replace(/Ã­/g, 'í')
+        .replace(/Ã³/g, 'ó').replace(/Ãº/g, 'ú').replace(/Ã±/g, 'ñ')
+        .replace(/Ã/g, 'Á').replace(/Ã/g, 'É').replace(/Ã/g, 'Í')
+        .replace(/Ã/g, 'Ó').replace(/Ã/g, 'Ú').replace(/Ã/g, 'Ñ')
+        .replace(/Â¿/g, '¿').replace(/Â¡/g, '¡').replace(/Â/g, '')
+        .replace(/â€™/g, '’').replace(/â€œ/g, '“').replace(/â€/g, '”')
+        .replace(/â€“/g, '–').replace(/â€”/g, '—');
+}
+
 const esc = value =>
-    String(value ?? '').replace(/[&<>"']/g, character => ({
+    String(repararTexto(value)).replace(/[&<>"']/g, character => ({
         '&': '&amp;',
         '<': '&lt;',
         '>': '&gt;',
