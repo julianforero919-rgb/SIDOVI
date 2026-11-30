@@ -12,9 +12,23 @@ const cancelar = document.getElementById('cancelarEdicion');
 let cargos = [];
 let descripcionEditada = false;
 
+// Repara texto UTF-8 que quedó almacenado como Windows-1252/Latin-1.
+function repararTexto(value = '') {
+  return String(value ?? '')
+    .replace(/ÃƒÂ¡/g, 'á').replace(/ÃƒÂ©/g, 'é').replace(/ÃƒÂ­/g, 'í')
+    .replace(/ÃƒÂ³/g, 'ó').replace(/ÃƒÂº/g, 'ú').replace(/ÃƒÂ±/g, 'ñ')
+    .replace(/Ã¡/g, 'á').replace(/Ã©/g, 'é').replace(/Ã­/g, 'í')
+    .replace(/Ã³/g, 'ó').replace(/Ãº/g, 'ú').replace(/Ã±/g, 'ñ')
+    .replace(/Ã/g, 'Á').replace(/Ã/g, 'É').replace(/Ã/g, 'Í')
+    .replace(/Ã/g, 'Ó').replace(/Ã/g, 'Ú').replace(/Ã/g, 'Ñ')
+    .replace(/Â¿/g, '¿').replace(/Â¡/g, '¡').replace(/Â/g, '')
+    .replace(/â€™/g, '’').replace(/â€œ/g, '“').replace(/â€/g, '”')
+    .replace(/â€“/g, '–').replace(/â€”/g, '—');
+}
+
 const esc = (value = '') => {
   const div = document.createElement('div');
-  div.textContent = value ?? '';
+  div.textContent = repararTexto(value);
   return div.innerHTML;
 };
 
@@ -98,7 +112,13 @@ function pintarCargos() {
 
 async function cargarCargos() {
   try {
-    cargos = await api('/api/cargos');
+    cargos = (await api('/api/cargos')).map((item) => ({
+      ...item,
+      nombre_cargo: repararTexto(item.nombre_cargo),
+      nombre_sede: repararTexto(item.nombre_sede),
+      descripcion_cargo: repararTexto(item.descripcion_cargo),
+      turnos: repararTexto(item.turnos)
+    }));
     cargarOpcionesCargos();
     pintarCargos();
   } catch (error) {
