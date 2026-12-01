@@ -52,9 +52,14 @@ function pintarFoto(src) {
 }
 function soloFecha(v) { return v ? String(v).slice(0, 10) : ''; }
 function pintarCabecera(u) {
-    $('heroNombre').textContent = u.nombre_completo || 'Mi perfil';
-    $('heroRol').textContent = [u.rol, u.cargo].filter(Boolean).join(' · ');
-    $('heroCorreo').textContent = u.correo || '';
+    // Estos elementos pertenecían al encabezado anterior del perfil.
+    // El nuevo diseño de referencia ya no los utiliza, por eso se validan.
+    const heroNombre = $('heroNombre');
+    const heroRol = $('heroRol');
+    const heroCorreo = $('heroCorreo');
+    if (heroNombre) heroNombre.textContent = u.nombre_completo || 'Mi perfil';
+    if (heroRol) heroRol.textContent = [u.rol, u.cargo].filter(Boolean).join(' · ');
+    if (heroCorreo) heroCorreo.textContent = u.correo || '';
 }
 
 (async () => {
