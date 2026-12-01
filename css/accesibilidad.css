@@ -14,9 +14,9 @@
 
 /* Botón flotante fijo en el lado izquierdo */
 .accesibilidad-boton {
-    position: fixed;
-    left: 22px;
-    bottom: 22px;
+    position: fixed !important;
+    left: 22px !important;
+    bottom: 22px !important;
     z-index: 10001;
     width: 54px;
     height: 54px;
@@ -53,9 +53,9 @@
 
 /* Panel flotante de accesibilidad */
 .accesibilidad-panel {
-    position: fixed;
-    left: 22px;
-    bottom: 94px;
+    position: fixed !important;
+    left: 22px !important;
+    bottom: 94px !important;
     z-index: 10000;
     width: min(300px, calc(100vw - 40px));
     max-height: min(480px, 70vh);
@@ -282,16 +282,16 @@ body.accesibilidad-elementos-escalados button:not(.accesibilidad-boton) {
 /* Móviles: botón y panel flotantes en el lado izquierdo */
 @media (max-width: 520px) {
     .accesibilidad-boton {
-        left: 12px;
-        bottom: 12px;
+        left: 12px !important;
+        bottom: 12px !important;
         width: 52px;
         height: 52px;
         border-radius: 50%;
     }
 
     .accesibilidad-panel {
-        left: 12px;
-        bottom: 74px;
+        left: 12px !important;
+        bottom: 74px !important;
         width: calc(100vw - 24px);
         max-height: 84vh;
         padding: 17px;
@@ -314,15 +314,15 @@ body.accesibilidad-elementos-escalados button:not(.accesibilidad-boton) {
 
 @media (max-width: 350px) {
     .accesibilidad-boton {
-        left: 8px;
-        bottom: 8px;
+        left: 8px !important;
+        bottom: 8px !important;
         width: 46px;
         height: 46px;
     }
 
     .accesibilidad-panel {
-        left: 8px;
-        bottom: 62px;
+        left: 8px !important;
+        bottom: 62px !important;
         width: calc(100vw - 16px);
         padding: 13px;
     }
