@@ -2176,3 +2176,45 @@ tbody td {
   transform: translateY(-2px);
   box-shadow: 0 4px 10px rgba(128, 0, 32, 0.25);
 }
+
+
+/* Mi perfil: distribución inspirada en la imagen de referencia */
+.profile-editor-reference { max-width:none; width:100%; }
+.profile-page-heading { display:flex; align-items:center; gap:1rem; margin:0 0 1.35rem; }
+.profile-heading-icon { color:#2f64a9; font-size:3.25rem; line-height:1; }
+.profile-page-heading h1 { color:#071638; font-size:clamp(1.8rem,3vw,2.45rem); margin:0; }
+.profile-page-heading p { color:#34476c; font-size:1.05rem; margin-top:.15rem; }
+.profile-reference-form { display:grid; grid-template-columns:minmax(230px,305px) minmax(0,1fr); gap:1.25rem; align-items:start; }
+.profile-reference-aside { display:flex; flex-direction:column; align-items:stretch; min-width:0; }
+.profile-reference-photo { height:clamp(300px,34vw,430px); width:100%; display:flex; align-items:center; justify-content:center; overflow:hidden; border:1px solid #d7dfed; border-radius:12px; background:#fff; box-shadow:0 2px 7px rgba(2,6,33,.08); }
+.profile-reference-photo .profile-photo { width:100%; height:100%; object-fit:cover; object-position:center top; border:0; border-radius:0; }
+.profile-reference-photo .profile-placeholder { width:100%; height:100%; display:grid; place-items:center; border-radius:0; font-size:3rem; font-weight:700; color:#fff; background:linear-gradient(145deg,#2f64a9,#020621); }
+.profile-reference-aside .profile-photo-btn { align-self:center; margin:.75rem 0 .2rem; text-align:center; background:#2f64a9; }
+.profile-photo-help { color:#64748b; text-align:center; font-size:.75rem; }
+.profile-role-card { display:flex; align-items:center; gap:.85rem; margin-top:1rem; padding:1rem 1.2rem; min-height:76px; color:#fff; background:#061638; border-radius:10px; }
+.profile-role-icon { font-size:2rem; line-height:1; }
+.profile-role-card small,.profile-role-card strong { display:block; color:#fff; }
+.profile-role-card small { font-size:.88rem; opacity:.9; }
+.profile-role-card strong { font-size:1.05rem; line-height:1.25; }
+.profile-reference-content { display:flex; flex-direction:column; gap:1rem; min-width:0; }
+.profile-data-section { overflow:hidden; border:1px solid #d5deed; border-radius:12px; background:rgba(255,255,255,.92); box-shadow:0 2px 5px rgba(2,6,33,.07); }
+.profile-data-section>h2 { display:flex; align-items:center; gap:.75rem; min-height:39px; margin:0; padding:.48rem .9rem; color:#fff; background:#061638; font:600 1.05rem var(--font-body); letter-spacing:0; }
+.profile-data-section>h2 span { font-size:1.15rem; }
+.profile-section-body { padding:.8rem .9rem .9rem; }
+.profile-reference-form .field { min-width:0; gap:.28rem; }
+.profile-reference-form .field label { font-size:.88rem; font-weight:700; color:#101a33; }
+.profile-reference-form .field input,.profile-reference-form .field select,.profile-reference-form .field textarea { min-width:0; padding:.42rem .65rem; min-height:39px; border:1px solid #c8d2e2; border-radius:7px; color:#101a33; background:#fff; font-size:.94rem; }
+.profile-reference-form .field textarea { min-height:65px; resize:vertical; }
+.profile-field-full { margin-bottom:.7rem; }
+.profile-fields-grid { display:grid; gap:.75rem 1rem; }
+.profile-personal-grid { grid-template-columns:1fr 1.25fr; }
+.profile-contact-grid { grid-template-columns:.8fr .9fr 1.8fr; }
+.profile-work-grid { grid-template-columns:1fr 1.2fr 1fr; }
+.profile-emergency-grid { grid-template-columns:1fr 1.1fr; }
+.profile-about-grid { padding-top:.55rem; }
+.profile-save-row { display:flex; justify-content:flex-start; padding:0 .25rem .25rem; }
+.profile-save-row .btn { gap:.5rem; padding:.55rem 1.1rem; border-radius:8px; background:#07964b; color:#fff; font-size:.95rem; letter-spacing:0; text-transform:none; }
+.profile-save-row .btn:hover { background:#087c40; }
+.profile-editor-reference .form-alert { margin-bottom:1rem; }
+@media(max-width:1050px) { .profile-reference-form { grid-template-columns:230px minmax(0,1fr); } .profile-contact-grid { grid-template-columns:1fr 1fr; } .profile-contact-grid .field:last-child { grid-column:1/-1; } }
+@media(max-width:760px) { .profile-reference-form { grid-template-columns:1fr; } .profile-reference-aside { max-width:340px; width:100%; margin:0 auto; } .profile-reference-photo { height:360px; } .profile-personal-grid,.profile-contact-grid,.profile-work-grid,.profile-emergency-grid { grid-template-columns:1fr; } .profile-contact-grid .field:last-child { grid-column:auto; } .profile-page-heading { align-items:flex-start; } }
