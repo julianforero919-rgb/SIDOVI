@@ -2530,3 +2530,39 @@ body:has(.profile-editor-reference) .site-footer {
     align-items: flex-start;
   }
 }
+
+
+/* Paleta SIDOVI: azul institucional + rojo corporativo. */
+.profile-page-heading .profile-heading-icon { color:#c8192b; }
+.profile-data-section { border-top:3px solid #c8192b; }
+.profile-data-section > h2 {
+  background:linear-gradient(100deg,#020621 0%,#10264d 78%,#800020 100%);
+  border-bottom:2px solid #c8192b;
+}
+.profile-data-section > h2 svg { color:#fff; }
+.profile-role-card {
+  background:linear-gradient(110deg,#020621 0%,#10264d 78%,#800020 100%);
+  border-left:5px solid #c8192b;
+}
+.profile-reference-aside .profile-photo-btn { background:#c8192b; border-color:#fff; }
+.profile-reference-aside .profile-photo-btn:hover { background:#800020; }
+.profile-reference-form .field input:focus,
+.profile-reference-form .field select:focus,
+.profile-reference-form .field textarea:focus {
+  border-color:#c8192b;
+  box-shadow:0 0 0 3px rgba(200,25,43,.12);
+}
+.profile-save-row .btn { background:#c8192b; border:1px solid #a81424; color:#fff; }
+.profile-save-row .btn:hover { background:#020621; }
+.profile-page-heading h1 { border-left:4px solid #c8192b; padding-left:.7rem; }
+.profile-reference-photo { border-bottom:3px solid #c8192b; }
+.profile-data-section > h2 span { display:inline-flex; width:22px; height:22px; align-items:center; justify-content:center; }
+.profile-data-section > h2 svg,
+.profile-heading-icon svg,
+.profile-role-icon svg {
+  fill:none; stroke:currentColor; stroke-width:2;
+  stroke-linecap:round; stroke-linejoin:round;
+}
+.profile-data-section > h2 svg { width:20px; height:20px; }
+.profile-heading-icon svg { width:48px; height:48px; }
+.profile-role-icon svg { width:32px; height:32px; }
