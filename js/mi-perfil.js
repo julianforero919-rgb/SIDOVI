@@ -79,6 +79,8 @@ function pintarCabecera(u) {
         $('descripcion').value = u.descripcion || '';
         fotoPerfil = u.foto_perfil || null;
         pintarFoto(fotoPerfil);
+        const cargoResumen = $('cargoResumen');
+        if (cargoResumen) cargoResumen.textContent = u.cargo || 'Por definir';
         pintarCabecera({ ...u, rol: u.rol || d.rol });
 
         if (u.rol === 'Gerente') {
@@ -92,6 +94,11 @@ function pintarCabecera(u) {
         }
     } catch (e) { msg(e.message, 'error'); }
 })();
+
+$('cargo')?.addEventListener('input', () => {
+    const resumen = $('cargoResumen');
+    if (resumen) resumen.textContent = $('cargo').value.trim() || 'Por definir';
+});
 
 $('fotoPerfil').addEventListener('change', async () => {
     try { fotoPerfil = await leerFoto(); pintarFoto(fotoPerfil); }
