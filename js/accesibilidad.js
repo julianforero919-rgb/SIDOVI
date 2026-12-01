@@ -88,8 +88,10 @@
     cerrar.setAttribute("aria-label", "Cerrar opciones de accesibilidad");
     panel.querySelector(".accesibilidad-encabezado").appendChild(cerrar);
 
-    document.body.appendChild(boton);
-    document.body.appendChild(panel);
+    // Portal al elemento raíz para evitar que transformaciones del body
+    // conviertan el posicionamiento fixed en relativo al contenido.
+    document.documentElement.appendChild(boton);
+    document.documentElement.appendChild(panel);
 
     const controles = {
         aumentar: panel.querySelector("#textoAumentar"),
