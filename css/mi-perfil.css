@@ -2218,3 +2218,315 @@ tbody td {
 .profile-editor-reference .form-alert { margin-bottom:1rem; }
 @media(max-width:1050px) { .profile-reference-form { grid-template-columns:230px minmax(0,1fr); } .profile-contact-grid { grid-template-columns:1fr 1fr; } .profile-contact-grid .field:last-child { grid-column:1/-1; } }
 @media(max-width:760px) { .profile-reference-form { grid-template-columns:1fr; } .profile-reference-aside { max-width:340px; width:100%; margin:0 auto; } .profile-reference-photo { height:360px; } .profile-personal-grid,.profile-contact-grid,.profile-work-grid,.profile-emergency-grid { grid-template-columns:1fr; } .profile-contact-grid .field:last-child { grid-column:auto; } .profile-page-heading { align-items:flex-start; } }
+
+
+/* =========================================================
+   MI PERFIL RRHH / GERENCIA - diseño de referencia SIDOVI
+   Conserva los campos y la lógica existentes; solo cambia
+   la presentación visual del formulario.
+   ========================================================= */
+body:has(.profile-editor-reference) {
+  background-color: #f5f7fc;
+  background-image:
+    linear-gradient(135deg, transparent 0 72%, rgba(47,100,169,.045) 72% 82%, transparent 82%),
+    linear-gradient(315deg, transparent 0 78%, rgba(47,100,169,.035) 78% 88%, transparent 88%);
+}
+body:has(.profile-editor-reference) .panel-layout {
+  grid-template-columns: 236px minmax(0, 1fr);
+  min-height: calc(100vh - 78px);
+}
+body:has(.profile-editor-reference) .panel-content {
+  min-width: 0;
+  padding: 1.6rem clamp(1rem, 2vw, 2rem);
+  overflow: visible;
+  background: transparent;
+}
+.profile-editor-reference {
+  max-width: none;
+  width: 100%;
+}
+.profile-page-heading {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin: 0 0 1.25rem;
+}
+.profile-heading-icon {
+  color: #2f64a9;
+  font-size: 3.1rem;
+  line-height: 1;
+}
+.profile-page-heading h1 {
+  margin: 0;
+  color: #071638;
+  font-family: var(--font-body);
+  font-size: clamp(1.8rem, 2.6vw, 2.35rem);
+  font-weight: 800;
+  letter-spacing: -.035em;
+}
+.profile-page-heading p {
+  margin-top: .12rem;
+  color: #34476c;
+  font-size: 1.02rem;
+}
+.profile-reference-form {
+  display: grid;
+  grid-template-columns: minmax(230px, 305px) minmax(0, 1fr);
+  align-items: start;
+  gap: 1.2rem;
+}
+.profile-reference-aside {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: stretch;
+}
+.profile-reference-photo {
+  width: 100%;
+  height: clamp(320px, 34vw, 430px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 1px solid #d7dfed;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 2px 7px rgba(2,6,33,.08);
+}
+.profile-reference-photo .profile-photo {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  object-fit: cover;
+  object-position: center top;
+}
+.profile-reference-photo .profile-placeholder {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  place-items: center;
+  border-radius: 0;
+  color: #fff;
+  background: linear-gradient(145deg,#2f64a9,#020621);
+  font-size: 3rem;
+  font-weight: 700;
+}
+.profile-reference-aside .profile-photo-btn {
+  position: absolute;
+  top: calc(clamp(320px, 34vw, 430px) - 3.25rem);
+  left: 50%;
+  z-index: 2;
+  margin: 0;
+  padding: .45rem .85rem;
+  transform: translateX(-50%);
+  border: 1px solid rgba(255,255,255,.8);
+  border-radius: 8px;
+  background: rgba(2,6,33,.82);
+  color: #fff !important;
+  font-size: .8rem;
+  opacity: .0;
+  transition: opacity .2s ease, background .2s ease;
+}
+.profile-reference-aside:hover .profile-photo-btn,
+.profile-reference-aside:focus-within .profile-photo-btn {
+  opacity: 1;
+}
+.profile-reference-aside .profile-photo-btn:hover {
+  transform: translateX(-50%);
+  background: #800020;
+}
+.profile-photo-help {
+  display: none;
+}
+.profile-role-card {
+  display: flex;
+  min-height: 76px;
+  align-items: center;
+  gap: .85rem;
+  margin-top: 1rem;
+  padding: 1rem 1.2rem;
+  border-radius: 10px;
+  background: #061638;
+  color: #fff;
+}
+.profile-role-icon {
+  font-size: 2rem;
+  line-height: 1;
+}
+.profile-role-card small,
+.profile-role-card strong {
+  display: block;
+  color: #fff;
+}
+.profile-role-card small {
+  font-size: .88rem;
+  opacity: .9;
+}
+.profile-role-card strong {
+  font-size: 1.05rem;
+  line-height: 1.25;
+}
+.profile-reference-content {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: .9rem;
+}
+.profile-data-section {
+  overflow: hidden;
+  border: 1px solid #d5deed;
+  border-radius: 12px;
+  background: rgba(255,255,255,.94);
+  box-shadow: 0 2px 5px rgba(2,6,33,.07);
+}
+.profile-data-section > h2 {
+  display: flex;
+  min-height: 39px;
+  align-items: center;
+  gap: .7rem;
+  margin: 0;
+  padding: .48rem .9rem;
+  background: #061638;
+  color: #fff;
+  font-family: var(--font-body);
+  font-size: 1.04rem;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.profile-data-section > h2 span {
+  font-size: 1.15rem;
+}
+.profile-section-body {
+  padding: .75rem .9rem .85rem;
+}
+.profile-reference-form .field {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: .25rem;
+}
+.profile-reference-form .field label {
+  color: #101a33;
+  font-size: .87rem;
+  font-weight: 700;
+}
+.profile-reference-form .field input,
+.profile-reference-form .field select,
+.profile-reference-form .field textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  padding: .4rem .65rem;
+  border: 1px solid #c8d2e2;
+  border-radius: 7px;
+  background: #fff;
+  color: #101a33;
+  font-family: var(--font-body);
+  font-size: .94rem;
+  letter-spacing: 0;
+}
+.profile-reference-form .field input:focus,
+.profile-reference-form .field select:focus,
+.profile-reference-form .field textarea:focus {
+  border-color: #2f64a9;
+  box-shadow: 0 0 0 3px rgba(47,100,169,.12);
+}
+.profile-reference-form .field textarea {
+  min-height: 76px;
+  resize: vertical;
+}
+.profile-field-full {
+  margin-bottom: .65rem;
+}
+.profile-fields-grid {
+  display: grid;
+  gap: .7rem .95rem;
+}
+.profile-personal-grid {
+  grid-template-columns: minmax(0,1fr) minmax(0,1.25fr);
+}
+.profile-contact-grid {
+  grid-template-columns: .8fr .9fr 1.8fr;
+}
+.profile-work-grid {
+  grid-template-columns: 1fr 1.2fr 1fr;
+}
+.profile-emergency-grid {
+  grid-template-columns: 1fr 1.1fr;
+}
+.profile-about-grid {
+  padding-top: .55rem;
+}
+.profile-save-row {
+  display: flex;
+  justify-content: flex-start;
+  padding: 0 .25rem .25rem;
+}
+.profile-save-row .btn {
+  gap: .5rem;
+  padding: .55rem 1.1rem;
+  border: 0;
+  border-radius: 8px;
+  background: #07964b;
+  color: #fff;
+  font-size: .95rem;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.profile-save-row .btn:hover {
+  background: #087c40;
+}
+.profile-editor-reference .form-alert {
+  margin-bottom: 1rem;
+}
+body:has(.profile-editor-reference) .site-footer {
+  display: none;
+}
+@media (max-width: 1050px) {
+  .profile-reference-form {
+    grid-template-columns: 230px minmax(0,1fr);
+  }
+  .profile-contact-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+  .profile-contact-grid .field:last-child {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 760px) {
+  body:has(.profile-editor-reference) .panel-layout {
+    grid-template-columns: 1fr;
+  }
+  body:has(.profile-editor-reference) .panel-content {
+    padding: 1.2rem .9rem;
+  }
+  .profile-reference-form {
+    grid-template-columns: 1fr;
+  }
+  .profile-reference-aside {
+    width: 100%;
+    max-width: 340px;
+    margin: 0 auto;
+  }
+  .profile-reference-photo {
+    height: 360px;
+  }
+  .profile-reference-aside .profile-photo-btn {
+    top: calc(360px - 3.25rem);
+  }
+  .profile-personal-grid,
+  .profile-contact-grid,
+  .profile-work-grid,
+  .profile-emergency-grid {
+    grid-template-columns: 1fr;
+  }
+  .profile-contact-grid .field:last-child {
+    grid-column: auto;
+  }
+  .profile-page-heading {
+    align-items: flex-start;
+  }
+}
