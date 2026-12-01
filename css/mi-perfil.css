@@ -2566,3 +2566,21 @@ body:has(.profile-editor-reference) .site-footer {
 .profile-data-section > h2 svg { width:20px; height:20px; }
 .profile-heading-icon svg { width:48px; height:48px; }
 .profile-role-icon svg { width:32px; height:32px; }
+
+
+/* Ajuste final: colores planos como las tablas del panel, sin degradados. */
+.profile-data-section > h2 {
+  background: #020621 !important;
+  color: #fff;
+  border-bottom: 3px solid #c8192b;
+}
+.profile-role-card {
+  background: #020621 !important;
+  border-left: 5px solid #c8192b;
+}
+.profile-reference-photo .profile-placeholder {
+  background: #020621 !important;
+}
+.profile-page-heading .profile-heading-icon {
+  display: none !important;
+}
